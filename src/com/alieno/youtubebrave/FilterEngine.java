@@ -116,7 +116,7 @@ public class FilterEngine {
     }
     /** Light re-assert for watchdog/media commands: no 50KB logo script re-parse. */
     public String reassertJs() {
-        return "(function(){try{if(window.__ytbEnsureLogo)window.__ytbEnsureLogo();if(window.__ytbStartTick)window.__ytbStartTick();}catch(e){}})();";
+        return "(function(){try{if(window.__ytbHideOpenApp)window.__ytbHideOpenApp();if(window.__ytbStartTick)window.__ytbStartTick();}catch(e){}})();";
     }
     public String injectJs() {
         String c = cachedInject; if (c != null) return c;
@@ -131,34 +131,19 @@ public class FilterEngine {
           "try{if(window.Response&&Response.prototype.json){var __rj=Response.prototype.json;Response.prototype.json=function(){return __rj.apply(this,arguments).then(function(o){try{__del(o,0);}catch(e){}return o;});};}}catch(e){}" +
           "try{var __js=JSON.stringify;JSON.stringify=function(v){var out=__js.apply(this,arguments);try{if(typeof out==='string'&&out.indexOf('\"videoId\"')>-1&&out.indexOf('contentPlaybackContext\":{')>-1&&out.indexOf('isInlinePlaybackNoAd')<0)out=out.replace('contentPlaybackContext\":{','contentPlaybackContext\":{\"isInlinePlaybackNoAd\":true,');}catch(e){}return out;};}catch(e){}" +
           "}}catch(e){}" +
-          // Hide the YouTube header logo with CSS only (no overlay rectangle).
-          // visibility (not display) keeps the header layout/space intact so
-          // Gurudev's own logo can be placed there later. Idempotent and run
-          // before the __ytb guard so every inject re-asserts it after SPA nav.
-          "try{if(!document.getElementById('__ytbLogoHide')){var __ls=document.createElement('style');__ls.id='__ytbLogoHide';" +
-          "__ls.textContent='ytm-home-logo>*:not(.__ytbBraveLogo),.mobile-topbar-logo>*:not(.__ytbBraveLogo),ytm-mobile-topbar-renderer a[aria-label=\"YouTube Home\"]>*:not(.__ytbBraveLogo),ytd-topbar-logo-renderer>*:not(.__ytbBraveLogo),a#logo>*:not(.__ytbBraveLogo){visibility:hidden!important;opacity:0!important}img.__ytbBraveLogo{visibility:visible!important;opacity:1!important}ytm-open-app-button,.mobile-topbar-open-app,a[href^=\"youtube://\"],a[href*=\"play.google.com/store/apps/details?id=com.google.android.youtube\"]{display:none!important}';" +
-          "(document.head||document.documentElement).appendChild(__ls);}}catch(e){}" +
-          "try{window.__ytbEnsureLogo=function(){try{var host=document.querySelector('ytm-home-logo')||document.querySelector('.mobile-topbar-logo')||document.querySelector('a#logo');if(!host)return;" +
-          // Exact YouTube logo slot: same header row as the search icon,
-          // left-aligned and vertically centred (20px tall like the original).
-          // Absolute inside the header row so it can never flow down over chips.
-          "var header=host.closest? (host.closest('.mobile-topbar-header')||host.parentElement):host.parentElement;if(!header)return;" +
-          "try{if(getComputedStyle(header).position==='static')header.style.position='relative';}catch(e){}" +
-          "var img=document.querySelector('img.__ytbBraveLogo');" +
-          "if(!img){img=document.createElement('img');img.className='__ytbBraveLogo';img.alt='BraveTube';" +
-          "img.onclick=function(){location.href='/'};img.src='" + BraveLogo.DATA_URI + "';}" +
-          "img.style.cssText='position:absolute;left:12px;top:50%;transform:translateY(-50%);height:20px;width:auto;max-width:112px;z-index:5;display:block;visibility:visible!important;opacity:1!important;cursor:pointer';" +
-          "if(img.parentNode!==header)header.appendChild(img);" +
-          // Never show over the search bar: hide on search results and
-          // whenever a visible search input/box is open.
-          "img.onclick=function(ev){if(ev){ev.preventDefault();ev.stopPropagation();}location.href='https://m.youtube.com/';};img.style.pointerEvents='auto';" +
-          "try{var __oa=document.querySelectorAll('a,button,ytm-button-renderer,[role=\"button\"]');for(var j=0;j<__oa.length;j++){var __t=(__oa[j].textContent||'').trim();if(__t==='Open App'||__t==='OPEN APP')__oa[j].style.setProperty('display','none','important');}}catch(e){}" +
-          "var searching=location.pathname.indexOf('/results')===0;" +
-          "if(!searching){var ins=document.querySelectorAll('input[type=\"search\"],input[name=\"search_query\"],ytm-searchbox input,.searchbox-input input');" +
-          "for(var i=0;i<ins.length;i++){var r=ins[i].getBoundingClientRect();var cs=getComputedStyle(ins[i]);" +
-          "if(r.width>40&&r.height>10&&cs.display!=='none'&&cs.visibility!=='hidden'){searching=true;break;}}}" +
-          "img.style.display=searching?'none':'block';}catch(e){}};window.__ytbEnsureLogo();" +
-          "if(!window.__ytbLogoClick){window.__ytbLogoClick=1;document.addEventListener('click',function(){setTimeout(window.__ytbEnsureLogo,60);setTimeout(window.__ytbEnsureLogo,350);},true);}}catch(e){}" +
+          // v3.8: YouTube logo stays normal. ONLY hide Open App button,
+          // independently (v3.8 bug: logo host missing returned early and
+          // Open App scan never ran). Re-asserted every inject/tick/click.
+          "try{if(!document.getElementById('__ytbOpenAppHide')){var __ls=document.createElement('style');__ls.id='__ytbOpenAppHide';" +
+          "__ls.textContent='ytm-open-app-button,.mobile-topbar-open-app,a[href^=\"youtube://\"],a[href*=\"play.google.com/store/apps/details?id=com.google.android.youtube\"]{display:none!important}';" +
+          "(document.head||document.documentElement).appendChild(__ls);}" +
+          "var __old=document.querySelectorAll('img.__ytbBraveLogo');for(var q=0;q<__old.length;q++)__old[q].remove();" +
+          "var __lh=document.getElementById('__ytbLogoHide');if(__lh)__lh.remove();}catch(e){}" +
+          "try{window.__ytbHideOpenApp=function(){try{var __oa=document.querySelectorAll('a,button,ytm-button-renderer,[role=\"button\"]');" +
+          "for(var j=0;j<__oa.length;j++){var __t=(__oa[j].textContent||'').trim();" +
+          "if(__t==='Open App'||__t==='OPEN APP')__oa[j].style.setProperty('display','none','important');}}catch(e){}};" +
+          "window.__ytbHideOpenApp();" +
+          "if(!window.__ytbOpenAppClick){window.__ytbOpenAppClick=1;document.addEventListener('click',function(){setTimeout(window.__ytbHideOpenApp,60);setTimeout(window.__ytbHideOpenApp,350);},true);}}catch(e){}" +
           "if(window.__ytb)return;window.__ytb=1;window.__ytbKeep=false;window.__ytbUserPause=false;" +
           "var __ytbPlaying=function(){var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended)};" +
           "['visibilitychange','pagehide','blur'].forEach(function(ev){" +
@@ -188,7 +173,7 @@ public class FilterEngine {
           "var s=document.createElement('style');s.textContent='" + join(hide) + "{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(s);" +
           "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{" +
-          "if(window.__ytbEnsureLogo)window.__ytbEnsureLogo();var blocked=0;try{var __pr=window.ytInitialPlayerResponse;if(__pr){delete __pr.adPlacements;delete __pr.playerAds;delete __pr.adSlots;delete __pr.adBreaks;try{if(__pr.auxiliaryUi&&__pr.auxiliaryUi.messageRenderers)delete __pr.auxiliaryUi.messageRenderers.enforcementMessageViewModel;}catch(e){}}}catch(e){}" +
+          "if(window.__ytbHideOpenApp)window.__ytbHideOpenApp();var blocked=0;try{var __pr=window.ytInitialPlayerResponse;if(__pr){delete __pr.adPlacements;delete __pr.playerAds;delete __pr.adSlots;delete __pr.adBreaks;try{if(__pr.auxiliaryUi&&__pr.auxiliaryUi.messageRenderers)delete __pr.auxiliaryUi.messageRenderers.enforcementMessageViewModel;}catch(e){}}}catch(e){}" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
           "if(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting'))&&v){v.muted=true;" +
@@ -200,12 +185,12 @@ public class FilterEngine {
           // If a watch video has not started within 3s, reload it.
           // Guard: max 2 reloads per video (sessionStorage), never infinite.
           "try{var __vid=(location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||[])[1];" +
-          "if(__vid&&v&&!window.__ytbUserPause){var __started=!v.paused&&!v.ended&&v.readyState>=2;" +
+          "if(__vid&&v&&!window.__ytbUserPause&&!(window.__ytbRealHidden&&window.__ytbRealHidden())){var __started=!v.paused&&!v.ended&&v.readyState>=2;" +
           "if(__started||v.currentTime>0.5){window.__ytbLoadKey=__vid;window.__ytbLoadSince=0;try{sessionStorage.removeItem('__ytbRetry_'+__vid);}catch(e){}}" +
           "else{if(window.__ytbLoadKey!==__vid){window.__ytbLoadKey=__vid;window.__ytbLoadSince=Date.now();}" +
           "else if(window.__ytbLoadSince&&Date.now()-window.__ytbLoadSince>=3000){var __rc=0;try{__rc=parseInt(sessionStorage.getItem('__ytbRetry_'+__vid)||'0',10)||0;}catch(e){}" +
           "window.__ytbLoadSince=0;if(__rc<2){try{sessionStorage.setItem('__ytbRetry_'+__vid,String(__rc+1));}catch(e){}location.reload();}}}}}" +
-          "else if(!__vid){window.__ytbLoadKey=null;window.__ytbLoadSince=0;}}catch(e){}" +
+          "else{window.__ytbLoadSince=0;}}catch(e){}" +
           "var rm=document.querySelectorAll('" + join(remove) + "');" +
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
@@ -214,7 +199,7 @@ public class FilterEngine {
           "try{var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||location.href.match(/youtu.be\\/([A-Za-z0-9_-]{6,})/);" +
           "if(m&&window.AndroidBridge&&AndroidBridge.setMedia){" +
           "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
-          "var k=m[1]+'|'+t;if(window.__ytbMediaKey!==k){window.__ytbMediaKey=k;AndroidBridge.setMedia(t||'YouTube Brave',m[1]);}}}catch(e){}" +
+          "var k=m[1]+'|'+t;if(window.__ytbMediaKey!==k){window.__ytbMediaKey=k;AndroidBridge.setMedia(t||'TubeMitra',m[1]);}}}catch(e){}" +
           "}catch(e){}},1000);};window.__ytbStartTick();})();";
         cachedInject = js; return js;
     }

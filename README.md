@@ -1,4 +1,4 @@
-# YouTube Brave (unofficial)
+# TubeMitra (unofficial)
 
 A lightweight Android app that opens YouTube only, with Brave-style benefits: ad blocking and background play.
 

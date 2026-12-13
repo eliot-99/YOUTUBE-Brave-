@@ -24,7 +24,11 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
-import java.io.ByteArrayInputStream;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.*;
+import org.json.*;
 import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
@@ -112,6 +116,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void userPause() { if (!backgrounded) { userPaused = true; shouldPlay = false; } }
         @JavascriptInterface public void userPlay() { userPaused = false; shouldPlay = true; }
         @JavascriptInterface public void addAdsBlocked(int n) { if (stats != null) stats.addAdsBlocked(n); }
+        @JavascriptInterface public void onDownloadInfo(String videoId, String title, String apiKey) {
+            runOnUiThread(() -> fetchDownloadFormats(videoId, title, apiKey));
+        }
         private long lastStateSent = 0; private boolean lastPlaying = false;
         @JavascriptInterface public void setPlayback(boolean playing, long posMs, long durMs) {
             setPlayback(playing, posMs, durMs, false);
@@ -323,12 +330,10 @@ public class MainActivity extends Activity {
 
         String start = "https://m.youtube.com/";
         Intent in = getIntent();
-        if (in != null && Intent.ACTION_VIEW.equals(in.getAction()) && in.getData() != null) {
-            String u = in.getData().toString();
-            if (u.contains("youtu.be/")) start = "https://m.youtube.com/watch?v=" + in.getData().getLastPathSegment();
-            else start = u.replace("www.youtube.com", "m.youtube.com");
-        }
-        if (b != null) web.restoreState(b); else web.loadUrl(start);
+        String shared = extractYouTubeUrl(in);
+        if (shared != null) start = shared;
+        if (b != null && shared == null) web.restoreState(b); else web.loadUrl(start);
+        if (shared != null) autoplaySoon();
         if (in != null && in.getBooleanExtra("open_stats", false))
             root.postDelayed(() -> showStats(), 350);
         startPlaybackService();
@@ -413,6 +418,11 @@ public class MainActivity extends Activity {
                 c.drawArc(new RectF(5*u, 5*u, 19*u, 19*u), 120, 240, false, paint);
                 Path a2 = new Path(); a2.moveTo(5.4f*u, 20.6f*u); a2.lineTo(5.2f*u, 15.4f*u); a2.lineTo(10.2f*u, 16.8f*u);
                 c.drawPath(a2, paint);
+            } else if (kind == 9) { // download arrow
+                c.drawLine(12*u, 4*u, 12*u, 15*u, paint);
+                Path ah = new Path(); ah.moveTo(6.5f*u, 10.5f*u); ah.lineTo(12*u, 16.5f*u); ah.lineTo(17.5f*u, 10.5f*u);
+                c.drawPath(ah, paint);
+                c.drawLine(5*u, 20*u, 19*u, 20*u, paint);
             } else { // sliders (menu)
                 c.drawLine(4*u, 8*u, 20*u, 8*u, paint);
                 c.drawLine(4*u, 16*u, 20*u, 16*u, paint);
@@ -440,7 +450,7 @@ public class MainActivity extends Activity {
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.splash_icon);
         logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        logo.setContentDescription("YouTube Brave");
+        logo.setContentDescription("TubeMitra");
         logo.setClipToOutline(true);
         logo.setOutlineProvider(new ViewOutlineProvider() {
             @Override public void getOutline(View v, Outline o) {
@@ -449,7 +459,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.7");
+        ver.setText("v3.8");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -747,7 +757,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.7");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v3.8");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -763,12 +773,155 @@ public class MainActivity extends Activity {
         sheet.addView(ok, okLp);
     }
 
+
+    // ---- Share to TubeMitra: ACTION_SEND / VIEW with a YouTube link ----
+    private String extractYouTubeUrl(Intent in) {
+        if (in == null) return null;
+        String text = null;
+        if (Intent.ACTION_SEND.equals(in.getAction())) text = in.getStringExtra(Intent.EXTRA_TEXT);
+        else if (in.getData() != null) text = in.getData().toString();
+        if (text == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+            "(?:youtube\\.com/(?:watch\\?[^\\s]*v=|shorts/|live/|embed/)|youtu\\.be/)([A-Za-z0-9_-]{6,})").matcher(text);
+        if (m.find()) return "https://m.youtube.com/watch?v=" + m.group(1);
+        if (text.contains("youtube.com")) return text.trim().replace("www.youtube.com", "m.youtube.com");
+        return null;
+    }
+    private void autoplaySoon() {
+        shouldPlay = true; userPaused = false;
+        for (long d : new long[]{1200, 2500, 4500}) watchdog.postDelayed(() -> {
+            if (web != null && !backgrounded) js("window.__ytbUserPause=false;window.__ytbKeep=true;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
+        }, d);
+    }
+
+    // ---- Download: yt-dlp-style Innertube extraction, resolution picker ----
+    // (yt-dlp itself is a Python program and cannot run inside this APK;
+    // this uses the same player endpoint yt-dlp uses, natively in Java.)
+    private static class DlFormat {
+        String label, url, ext; long size; boolean hasAudio;
+    }
+    private void startDownloadPicker() {
+        if (web == null) return;
+        Toast.makeText(this, "Fetching resolutions...", Toast.LENGTH_SHORT).show();
+        js("(function(){try{var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||location.pathname.match(/\\/(?:shorts|live)\\/([A-Za-z0-9_-]{6,})/);" +
+           "var k='';try{k=(window.ytcfg&&ytcfg.get&&ytcfg.get('INNERTUBE_API_KEY'))||'';}catch(e){}" +
+           "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
+           "AndroidBridge.onDownloadInfo(m?m[1]:'',t,k);}catch(e){AndroidBridge.onDownloadInfo('','','');}})();");
+    }
+    private void fetchDownloadFormats(final String videoId, final String title, final String apiKey) {
+        if (videoId == null || videoId.isEmpty()) {
+            Toast.makeText(this, "Open a video first, then Download", Toast.LENGTH_LONG).show(); return;
+        }
+        new Thread(() -> {
+            try {
+                String key = (apiKey == null || apiKey.isEmpty())
+                    ? "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w" : apiKey;
+                JSONObject client = new JSONObject()
+                    .put("clientName", "ANDROID").put("clientVersion", "20.10.38")
+                    .put("androidSdkVersion", 30).put("osName", "Android").put("osVersion", "11")
+                    .put("hl", "en").put("gl", "IN");
+                JSONObject body = new JSONObject()
+                    .put("context", new JSONObject().put("client", client))
+                    .put("videoId", videoId);
+                HttpURLConnection c = (HttpURLConnection) new URL(
+                    "https://www.youtube.com/youtubei/v1/player?key=" + key + "&prettyPrint=false").openConnection();
+                c.setRequestMethod("POST"); c.setConnectTimeout(12000); c.setReadTimeout(12000);
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
+                c.setDoOutput(true);
+                OutputStream os = c.getOutputStream(); os.write(body.toString().getBytes(StandardCharsets.UTF_8)); os.close();
+                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder(); String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                JSONObject sd = new JSONObject(sb.toString()).optJSONObject("streamingData");
+                final List<DlFormat> out = new ArrayList<>();
+                if (sd != null) {
+                    Map<Integer, DlFormat> byHeight = new TreeMap<>(Collections.reverseOrder());
+                    JSONArray muxed = sd.optJSONArray("formats");
+                    if (muxed != null) for (int i = 0; i < muxed.length(); i++) {
+                        JSONObject f = muxed.getJSONObject(i);
+                        if (!f.has("url")) continue;
+                        DlFormat d = new DlFormat(); d.hasAudio = true; d.ext = "mp4";
+                        d.url = f.getString("url"); d.size = f.optLong("contentLength", 0);
+                        int h = f.optInt("height", 0);
+                        d.label = (h > 0 ? h + "p" : f.optString("qualityLabel", "Video")) + " · MP4 · with audio";
+                        byHeight.put(h, d);
+                    }
+                    JSONArray ad = sd.optJSONArray("adaptiveFormats");
+                    DlFormat bestAudio = null; long bestAudioBr = 0;
+                    if (ad != null) for (int i = 0; i < ad.length(); i++) {
+                        JSONObject f = ad.getJSONObject(i);
+                        if (!f.has("url")) continue;
+                        String mime = f.optString("mimeType", "");
+                        if (mime.startsWith("audio/mp4")) {
+                            long br = f.optLong("bitrate", 0);
+                            if (br > bestAudioBr) { bestAudioBr = br; bestAudio = new DlFormat();
+                                bestAudio.hasAudio = true; bestAudio.ext = "m4a"; bestAudio.url = f.getString("url");
+                                bestAudio.size = f.optLong("contentLength", 0);
+                                bestAudio.label = "Audio only · M4A · " + Math.round(br / 1000.0) + " kbps"; }
+                            continue;
+                        }
+                        if (!mime.startsWith("video/mp4") || !mime.contains("avc1")) continue;
+                        int h = f.optInt("height", 0);
+                        if (h <= 0 || byHeight.containsKey(h)) continue;
+                        DlFormat d = new DlFormat(); d.hasAudio = false; d.ext = "mp4";
+                        d.url = f.getString("url"); d.size = f.optLong("contentLength", 0);
+                        d.label = h + "p · MP4 · video only (no audio)";
+                        byHeight.put(h, d);
+                    }
+                    out.addAll(byHeight.values());
+                    if (bestAudio != null) out.add(bestAudio);
+                }
+                runOnUiThread(() -> showDownloadSheet(title, out));
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                    "Could not fetch resolutions. Try again on the video page.", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+    private void showDownloadSheet(String title, List<DlFormat> formats) {
+        if (root == null) return;
+        if (formats.isEmpty()) {
+            Toast.makeText(this, "No downloadable formats for this video", Toast.LENGTH_LONG).show(); return;
+        }
+        LinearLayout sheet = sheetShell("Download video",
+            (title == null || title.isEmpty() ? "Choose resolution" : title));
+        for (final DlFormat d : formats) {
+            String size = d.size > 0 ? String.format(Locale.ENGLISH, "%.1f MB", d.size / 1048576.0) : "size unknown";
+            sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80, d.label, size + " · saves to Downloads/TubeMitra",
+                chevron(), v -> { closeSettings(); enqueueDownload(title, d); }));
+        }
+    }
+    private void enqueueDownload(String title, DlFormat d) {
+        try {
+            if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
+            String name = (title == null || title.isEmpty() ? "TubeMitra-video" : title)
+                .replaceAll("[\\\\/:*?\"<>|]", "_");
+            if (name.length() > 80) name = name.substring(0, 80);
+            name = name + " [" + d.label.split(" ")[0] + "]." + d.ext;
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(d.url));
+            req.setTitle(name); req.setDescription("TubeMitra download");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "TubeMitra/" + name);
+            req.addRequestHeader("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            dm.enqueue(req);
+            Toast.makeText(this, "Download started: " + name, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Download failed to start", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.7");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.8");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
+        sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80,
+            "Download video", "Choose resolution for current video", chevron(),
+            v -> { closeSettings(); startDownloadPicker(); }));
         sheet.addView(settingsRow(4, 0xFF262626, 0xFFF2F2F2,
             "Reload page", "Refresh YouTube", chevron(),
             v -> { closeSettings(); if (web != null) web.reload(); }));
@@ -785,7 +938,7 @@ public class MainActivity extends Activity {
         sheet.addView(settingsRow(5, 0xFF1E1730, 0xFFB79CFF,
             "Background play", "How it works, battery tip", chevron(),
             v -> showInfo("Background play",
-                "Play a video, then minimise the app, switch apps, or lock the screen. Audio keeps playing in the background and the notification gives you Play and Pause controls.\n\nIf your phone stops playback after a while, exempt YouTube Brave from battery optimisation in system settings.")));
+                "Play a video, then minimise the app, switch apps, or lock the screen. Audio keeps playing in the background and the notification gives you Play and Pause controls.\n\nIf your phone stops playback after a while, exempt TubeMitra from battery optimisation in system settings.")));
         sheet.addView(settingsRow(0, 0xFF14231A, 0xFF4ADE80,
             "Ad-block status", "Three layers active", chevron(),
             v -> showInfo("Ad-block status",
@@ -799,9 +952,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 3.7 · open source", chevron(),
+            "About TubeMitra", "Version 3.8 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v3.7\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v3.8\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -981,7 +1134,8 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent in) {
         super.onNewIntent(in); setIntent(in);
         if (in != null && in.getBooleanExtra("open_stats", false)) { showStats(); return; }
-        if (web != null && in != null && in.getData() != null) web.loadUrl(in.getData().toString().replace("www.youtube.com","m.youtube.com"));
+        String shared = extractYouTubeUrl(in);
+        if (web != null && shared != null) { web.loadUrl(shared); autoplaySoon(); }
     }
 
     @Override public void onUserLeaveHint() {

@@ -1,4 +1,4 @@
-# YouTube Brave — publish website
+# TubeMitra — publish website
 Static site deployed to Cloudflare Pages project `youtube-brave-app`
 (https://youtube-brave-app.pages.dev).
 - index.html / docs.html — pages (animated Iconify line-md icons inlined by ../build_site.py)

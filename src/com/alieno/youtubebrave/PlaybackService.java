@@ -19,7 +19,7 @@ public class PlaybackService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wake;
     private MediaSession session;
-    private String mediaTitle = "YouTube Brave";
+    private String mediaTitle = "TubeMitra";
     private Bitmap artwork;
     private boolean playing = true;
     private long positionMs = 0;
@@ -107,7 +107,7 @@ public class PlaybackService extends Service {
         } catch (Exception e) {
             try {
                 Notification n = new Notification.Builder(this, "playback")
-                    .setContentTitle("YouTube Brave")
+                    .setContentTitle("TubeMitra")
                     .setSmallIcon(R.drawable.ic_notification).build();
                 if (Build.VERSION.SDK_INT >= 29)
                     startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
@@ -147,7 +147,7 @@ public class PlaybackService extends Service {
         rv.setTextViewText(R.id.summary_ads, ads);
         rv.setTextViewText(R.id.summary_videos, videos);
         rv.setTextViewText(R.id.summary_top, top);
-        rv.setTextViewText(R.id.summary_version, "v3.7");
+        rv.setTextViewText(R.id.summary_version, "v3.8");
         Intent open = new Intent(this, MainActivity.class)
             .putExtra("open_stats", true)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -158,7 +158,7 @@ public class PlaybackService extends Service {
         return b.setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Today's summary")
             .setContentText(listening + " listening  \u00b7  " + ads + " ads blocked")
-            .setSubText("YouTube Brave")
+            .setSubText("TubeMitra")
             .setColor(0xFFE62117)
             .setContentIntent(pi)
             .setOngoing(true)
@@ -215,7 +215,7 @@ public class PlaybackService extends Service {
         return b.setContentTitle(mediaTitle)
             .setContentText(playing ? "Playing in the background" : "Paused")
             .setSmallIcon(R.drawable.ic_notification)
-            .setSubText("YouTube Brave")
+            .setSubText("TubeMitra")
             .setColor(0xFFE62117)
             .setContentIntent(pi).setOngoing(true)
             .setCategory(Notification.CATEGORY_TRANSPORT)
@@ -241,9 +241,9 @@ public class PlaybackService extends Service {
         MediaMetadata.Builder b = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, mediaTitle)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, mediaTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "YouTube Brave")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "TubeMitra")
             .putString(MediaMetadata.METADATA_KEY_ALBUM, "Background play")
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, "YouTube Brave · Background play");
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, "TubeMitra · Background play");
         if (durationMs > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
         if (artwork != null) {
             b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
