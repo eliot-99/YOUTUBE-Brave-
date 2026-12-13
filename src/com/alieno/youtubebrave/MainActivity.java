@@ -41,8 +41,7 @@ public class MainActivity extends Activity {
     // Call / other-app audio: pause automatically, resume when focus returns.
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
         if (change == AudioManager.AUDIOFOCUS_LOSS
-                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             if (MainActivity.this.videoPlaying || MainActivity.this.shouldPlay) {
                 resumeAfterFocusLoss = change != AudioManager.AUDIOFOCUS_LOSS;
                 mediaCommand("PAUSE", -1);
@@ -91,7 +90,7 @@ public class MainActivity extends Activity {
     public class Bridge {
         @JavascriptInterface public void setPlaying(boolean p) {
             videoPlaying = p;
-            if (p) { shouldPlay = true; userPaused = false; requestAudioFocus(); }
+            if (p) { shouldPlay = true; userPaused = false; } // no focus request: stealing Chromium focus auto-paused play
             else if (!backgrounded) shouldPlay = false;
         }
         @JavascriptInterface public void addAdsBlocked(int n) { if (stats != null) stats.addAdsBlocked(n); }
@@ -376,7 +375,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.8");
+        ver.setText("v2.9");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -504,7 +503,7 @@ public class MainActivity extends Activity {
                     .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                    .setWillPauseWhenDucked(true)
+                    .setWillPauseWhenDucked(false)
                         .setOnAudioFocusChangeListener(focusListener).build();
                 audioManager.requestAudioFocus(focusRequest);
             } else {
@@ -627,7 +626,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.8");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.9");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -645,7 +644,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.8");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.9");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -669,9 +668,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 2.8 · open source", chevron(),
+            "About YouTube Brave", "Version 2.9 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v2.8\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v2.9\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

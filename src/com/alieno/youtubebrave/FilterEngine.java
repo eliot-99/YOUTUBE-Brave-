@@ -22,7 +22,7 @@ public class FilterEngine {
     public volatile int version = 1;
 
     private static final String BUILTIN =
-      "{\"version\":3,\"hosts\":[\"doubleclick.net\",\"googlesyndication.com\",\"googleadservices.com\"," +
+      "{\"version\":4,\"hosts\":[\"doubleclick.net\",\"googlesyndication.com\",\"googleadservices.com\"," +
       "\"googletagservices.com\",\"googletagmanager.com\",\"adservice.google.com\",\"ads.youtube.com\"," +
       "\"fundingchoicesmessages.google.com\"],\"paths\":[\"/pagead/\",\"/api/stats/ads\",\"/ptracking\"," +
       "\"/get_midroll_info\",\"/youtubei/v1/player/ad_break\"],\"hideSelectors\":[\"ytm-promoted-video-renderer\"," +
@@ -35,7 +35,9 @@ public class FilterEngine {
     public FilterEngine(Context ctx) {
         try {
             String cached = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("json", null);
-            if (!apply(cached)) apply(BUILTIN);
+            boolean ok = false;
+            try { ok = cached != null && new JSONObject(cached).optInt("version", 0) >= 4 && apply(cached); } catch (Exception ignored) {}
+            if (!ok) apply(BUILTIN);
         } catch (Exception e) { apply(BUILTIN); }
         try { refresh(ctx); } catch (Exception ignored) {}
     }
@@ -61,6 +63,7 @@ public class FilterEngine {
         if (json == null || json.isEmpty()) return false;
         try {
             JSONObject o = new JSONObject(json);
+            if (o.optInt("version", 0) < 4) return false; // v3 blanked feed, never re-apply
             List<String> h = arr(o, "hosts"), p = arr(o, "paths");
             List<String> hi = arrRaw(o, "hideSelectors"), rm = arrRaw(o, "removeSelectors"), sk = arrRaw(o, "skipSelectors");
             if (h.isEmpty() || hi.isEmpty()) return false;
@@ -92,6 +95,13 @@ public class FilterEngine {
         }).start();
     }
     public boolean isAd(String host, String url) {
+        // Safety: content must never be blocked (v3 blanked the feed).
+        if (host != null && (host.endsWith("googlevideo.com") || host.endsWith("ytimg.com")
+                || host.endsWith("gstatic.com") || host.equals("www.youtube.com")
+                || host.equals("m.youtube.com") || host.equals("youtubei.googleapis.com"))) {
+            if (url == null || !(url.contains("/pagead/") || url.contains("/api/stats/ads")
+                    || url.contains("/get_midroll_info") || url.contains("/player/ad_break"))) return false;
+        }
         if (host != null) for (String h : hosts) if (host.equals(h) || host.endsWith("." + h)) return true;
         if (url != null) for (String p : paths) if (url.contains(p)) return true;
         return false;
@@ -133,13 +143,11 @@ public class FilterEngine {
           "ms.setActionHandler('seekbackward',function(){var v=document.querySelector('video');if(v)v.currentTime-=10});}}catch(e){}" +
           "var s=document.createElement('style');s.textContent='" + join(hide) + "{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(s);" +
-          "try{var __ytbObs=new MutationObserver(function(){try{var sk=document.querySelector('" + join(skip) + "');if(sk)sk.click();var rm2=document.querySelectorAll('" + join(remove) + "');rm2.forEach(function(el){el.remove()});}catch(e){}});__ytbObs.observe(document.documentElement,{childList:true,subtree:true});}catch(e){}" +
           "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{" +
           "var blocked=0;" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
           "if(player&&player.classList.contains('ad-showing')&&v){v.muted=true;" +
-          "try{if(isFinite(v.duration)&&v.duration>0&&v.duration<180&&v.currentTime<v.duration-0.3)v.currentTime=v.duration-0.2;}catch(e){}" +
           "v.playbackRate=16;" +
           "if(!window.__ytbAdCounted){window.__ytbAdCounted=1;blocked++;}}" +
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
