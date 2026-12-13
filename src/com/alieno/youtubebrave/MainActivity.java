@@ -468,7 +468,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.1");
+        ver.setText("v4.2");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -500,6 +500,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, dp(38));
         chipLp.setMargins(0, 0, dp(8), 0);
         bar.addView(chip, chipLp);
+
+        View dlTop = iconButton(9, "Download video");
+        dlTop.setOnClickListener(v -> startDownloadPicker());
+        LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        dlLp.setMargins(0, 0, dp(8), 0);
+        bar.addView(dlTop, dlLp);
 
         View menu = iconButton(2, "Settings");
         menu.setOnClickListener(v -> showSettings());
@@ -765,7 +771,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.1");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.2");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -857,6 +863,11 @@ public class MainActivity extends Activity {
             conn.setRequestProperty("User-Agent", client[2]);
             conn.setRequestProperty("X-YouTube-Client-Name", client[3]);
             conn.setRequestProperty("X-YouTube-Client-Version", client[1]);
+            try {
+                String cookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
+                if (cookies != null && !cookies.isEmpty())
+                    conn.setRequestProperty("Cookie", cookies);
+            } catch (Exception ignored) {}
             conn.setDoOutput(true);
             OutputStream os = conn.getOutputStream();
             os.write(body.toString().getBytes(StandardCharsets.UTF_8)); os.close();
@@ -963,7 +974,28 @@ public class MainActivity extends Activity {
                 ? b.height - a.height
                 : (a.kind.equals("muxed") ? -1 : 1) - (b.kind.equals("muxed") ? -1 : 1));
             Collections.sort(audios, (a, b) -> Long.compare(b.bitrate, a.bitrate));
-            if (audios.size() > 6) audios = new ArrayList<>(audios.subList(0, 6));
+            // Fewer, working options only (v4.2): curated MP4 ladder
+            // 1080/720/480/360 (muxed preferred at same height) + best M4A
+            // audio. WebM/video-only/4K rows dropped - they were the ones
+            // failing or confusing. Fall back to the tallest MP4 available
+            // if the video has none of the curated heights.
+            {
+                List<DlFormat> curated = new ArrayList<>();
+                for (int h : new int[]{1080, 720, 480, 360}) {
+                    DlFormat pick = null;
+                    for (DlFormat d : videos) {
+                        if (d.height != h || !d.ext.equals("mp4")) continue;
+                        if (pick == null || (d.kind.equals("muxed") && !pick.kind.equals("muxed"))) pick = d;
+                    }
+                    if (pick != null) curated.add(pick);
+                }
+                if (curated.isEmpty())
+                    for (DlFormat d : videos)
+                        if (d.ext.equals("mp4")) { curated.add(d); break; }
+                videos = curated;
+            }
+            audios.removeIf(d -> !d.ext.equals("m4a"));
+            if (audios.size() > 1) audios = new ArrayList<>(audios.subList(0, 1));
             for (DlFormat d : videos) {
                 if (d.kind.equals("muxed")) {
                     d.label = d.height + "p · " + d.ext.toUpperCase(Locale.ENGLISH) + " · with audio";
@@ -981,8 +1013,43 @@ public class MainActivity extends Activity {
                     + Math.round(d.bitrate / 1000.0) + " kbps";
             final List<DlFormat> out = new ArrayList<>(videos);
             out.addAll(audios);
+            // Working links only: probe each candidate with a 1KB Range
+            // request (plain GET gets 403 from googlevideo). Dead options
+            // are dropped before the sheet ever shows them.
+            out.removeIf(d -> !probeWorking(d.urls));
+            for (DlFormat d : out)
+                if (d.mergeAudio && !probeWorking(d.audioUrls)) {
+                    d.mergeAudio = false;
+                    d.label = d.height + "p \u00b7 MP4 \u00b7 video only";
+                }
             runOnUiThread(() -> showDownloadSheet(videoId, title, out));
         }).start();
+    }
+
+    // A link is "working" only if a Range request returns bytes. Working
+    // URL is moved to the front so the download starts with it.
+    private boolean probeWorking(List<String> urls) {
+        for (int i = 0; i < urls.size(); i++) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(urls.get(i)).openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                c.setInstanceFollowRedirects(true);
+                c.setRequestProperty("User-Agent",
+                    "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
+                c.setRequestProperty("Range", "bytes=0-1023");
+                int code = c.getResponseCode();
+                if (code == 206 || code == 200) {
+                    InputStream in = c.getInputStream();
+                    int n = in.read(new byte[1024]); in.close(); c.disconnect();
+                    if (n > 0) {
+                        if (i > 0) urls.add(0, urls.remove(i));
+                        return true;
+                    }
+                }
+                c.disconnect();
+            } catch (Exception ignored) { /* try next source */ }
+        }
+        return false;
     }
 
     private void showDownloadSheet(String videoId, String title, List<DlFormat> formats) {
@@ -1021,7 +1088,7 @@ public class MainActivity extends Activity {
         volatile boolean cancelled = false;
         volatile HttpURLConnection connection;
         View card;
-        TextView statusText, detailText, cancelButton;
+        TextView statusText, detailText, cancelButton, pctText;
         ProgressBar bar;
         long lastSampleBytes = 0, lastSampleAt = 0, lastUiAt = 0, lastNotifyAt = 0;
         int lastNotifyPct = -1;
@@ -1057,9 +1124,24 @@ public class MainActivity extends Activity {
         }
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(12), dp(12), dp(12), dp(11));
-        card.setBackground(roundedStroke(0xF71B1B1B, 0xFF383838, 18));
-        card.setElevation(dp(10));
+        card.setPadding(dp(14), dp(13), dp(14), dp(12));
+        GradientDrawable cardBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xFA242424, 0xFA141414});
+        cardBg.setCornerRadius(dp(20));
+        cardBg.setStroke(Math.max(1, dp(1)), 0xFF3D3D3D);
+        card.setBackground(cardBg);
+        card.setElevation(dp(14));
+        // Red accent strip across the top of the card
+        View accent = new View(this);
+        GradientDrawable accentBg = new GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{0xFFE62117, 0xFFFF6B5E});
+        accentBg.setCornerRadius(dp(999));
+        accent.setBackground(accentBg);
+        LinearLayout.LayoutParams accentLp = new LinearLayout.LayoutParams(dp(44), dp(4));
+        accentLp.setMargins(0, 0, 0, dp(11));
+        card.addView(accent, accentLp);
         card.setClickable(true);
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -1075,7 +1157,7 @@ public class MainActivity extends Activity {
             }
         });
         thumb.setContentDescription("Video thumbnail");
-        top.addView(thumb, new LinearLayout.LayoutParams(dp(88), dp(50)));
+        top.addView(thumb, new LinearLayout.LayoutParams(dp(96), dp(54)));
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         TextView title = tv(job.title, 0xFFF5F5F5, 14, true);
@@ -1108,14 +1190,23 @@ public class MainActivity extends Activity {
             job.cancelButton.setEnabled(false);
             job.statusText.setText("Cancelling download...");
         });
-        top.addView(job.cancelButton, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setGravity(Gravity.END);
+        job.pctText = tv("0%", 0xFFF5F5F5, 20, true);
+        job.pctText.setGravity(Gravity.END);
+        rightCol.addView(job.pctText);
+        LinearLayout.LayoutParams cancelLp = new LinearLayout.LayoutParams(-2, -2);
+        cancelLp.setMargins(0, dp(6), 0, 0);
+        rightCol.addView(job.cancelButton, cancelLp);
+        top.addView(rightCol, new LinearLayout.LayoutParams(-2, -2));
         card.addView(top);
         job.bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         job.bar.setMax(100);
         job.bar.setProgress(0);
         job.bar.getProgressDrawable().setColorFilter(0xFFE62117,
             android.graphics.PorterDuff.Mode.SRC_IN);
-        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(5));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(6));
         barLp.setMargins(0, dp(11), 0, dp(7));
         card.addView(job.bar, barLp);
         job.detailText = tv("0%  ·  starting...", 0xFFBDBDBD, 12, false);
@@ -1181,6 +1272,7 @@ public class MainActivity extends Activity {
             if (job.card == null) return;
             job.statusText.setText(status);
             job.detailText.setText(detail);
+            if (job.pctText != null) job.pctText.setText(pct >= 0 ? pct + "%" : "--%");
             if (pct >= 0) { job.bar.setIndeterminate(false); job.bar.setProgress(pct); }
             else job.bar.setIndeterminate(true);
         });
@@ -1196,6 +1288,7 @@ public class MainActivity extends Activity {
             if (job.card == null) return;
             job.statusText.setText(status);
             job.statusText.setTextColor(color);
+            if (job.pctText != null && color == 0xFF4ADE80) job.pctText.setText("100%");
             job.detailText.setText(detail);
             job.bar.setIndeterminate(false);
             if (color == 0xFF4ADE80) {
@@ -1240,41 +1333,92 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
-    // Try every fallback source for this format until one delivers bytes.
+    // Chunked Range download (v4.2 root-cause fix): googlevideo returns
+    // 403 to a plain GET; only Range requests deliver bytes (verified:
+    // plain=403, Range=206). 4MB chunks, per-chunk retry, and the byte
+    // offset carries across fallback URLs so a dead source resumes on
+    // the next one instead of restarting or failing.
     private boolean downloadToFile(DlJob job, List<String> urls, File dest, long expected,
                                    String phase, long baseBytes) {
-        for (String u : urls) {
-            if (job.cancelled) return false;
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-                job.connection = c;
-                c.setConnectTimeout(15000); c.setReadTimeout(30000);
-                c.setInstanceFollowRedirects(true);
-                c.setRequestProperty("User-Agent",
-                    "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
-                c.setRequestProperty("Referer", "https://www.youtube.com/");
-                int code = c.getResponseCode();
-                if (code != 200 && code != 206) continue;
-                long total = c.getContentLengthLong();
-                if (total <= 0) total = expected;
-                InputStream in = new BufferedInputStream(c.getInputStream());
-                OutputStream out = new BufferedOutputStream(new FileOutputStream(dest));
-                byte[] buf = new byte[65536]; long got = 0; int n;
-                job.lastSampleBytes = baseBytes;
-                job.lastSampleAt = System.currentTimeMillis();
-                while (!job.cancelled && (n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n); got += n;
-                    long overallTotal = job.format.size > 0 ? job.format.size
-                        : (total > 0 ? baseBytes + total : 0);
-                    reportDownloadProgress(job, phase, baseBytes + got, overallTotal);
+        final long CHUNK = 4L * 1024 * 1024;
+        long total = expected;
+        long got = 0;
+        int urlIdx = 0;
+        try (OutputStream out = new BufferedOutputStream(new FileOutputStream(dest))) {
+            job.lastSampleBytes = baseBytes;
+            job.lastSampleAt = System.currentTimeMillis();
+            while (!job.cancelled) {
+                if (total > 0 && got >= total) break;
+                if (urlIdx >= urls.size()) return false;
+                long chunkEnd = total > 0 ? Math.min(total - 1, got + CHUNK - 1) : got + CHUNK - 1;
+                boolean chunkOk = false;
+                for (int attempt = 0; attempt < 3 && !chunkOk && !job.cancelled; attempt++) {
+                    HttpURLConnection c = null;
+                    try {
+                        c = (HttpURLConnection) new URL(urls.get(urlIdx)).openConnection();
+                        job.connection = c;
+                        c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                        c.setInstanceFollowRedirects(true);
+                        c.setRequestProperty("User-Agent",
+                            "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
+                        c.setRequestProperty("Referer", "https://www.youtube.com/");
+                        c.setRequestProperty("Range", "bytes=" + got + "-" + chunkEnd);
+                        int code = c.getResponseCode();
+                        if (code == 200 && got == 0) {
+                            // Server ignored Range and sent the whole file.
+                            if (total <= 0) total = c.getContentLengthLong();
+                            InputStream in = new BufferedInputStream(c.getInputStream());
+                            byte[] buf = new byte[65536]; int n;
+                            while (!job.cancelled && (n = in.read(buf)) > 0) {
+                                out.write(buf, 0, n); got += n;
+                                reportDownloadProgress(job, phase, baseBytes + got,
+                                    job.format.size > 0 ? job.format.size
+                                        : (total > 0 ? baseBytes + total : 0));
+                            }
+                            in.close();
+                            chunkOk = true;
+                            break;
+                        }
+                        if (code == 416 && got > 1024) { total = got; chunkOk = true; break; }
+                        if (code != 206) break; // dead source -> next URL
+                        String cr = c.getHeaderField("Content-Range");
+                        if (cr != null && cr.contains("/")) {
+                            try {
+                                long t = Long.parseLong(cr.substring(cr.indexOf('/') + 1).trim());
+                                if (t > 0) total = t;
+                            } catch (Exception ignored) {}
+                        }
+                        InputStream in = new BufferedInputStream(c.getInputStream());
+                        byte[] buf = new byte[65536]; int n; long chunkGot = 0;
+                        while (!job.cancelled && (n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n); got += n; chunkGot += n;
+                            reportDownloadProgress(job, phase, baseBytes + got,
+                                job.format.size > 0 ? job.format.size
+                                    : (total > 0 ? baseBytes + total : 0));
+                        }
+                        in.close();
+                        chunkOk = chunkGot > 0;
+                        if (total > 0 && got >= total) chunkOk = true;
+                    } catch (Exception ignored) {
+                        if (job.cancelled) return false;
+                        // retry same chunk/URL, then fall through to next URL
+                    } finally { job.connection = null; if (c != null) c.disconnect(); }
                 }
-                out.close(); in.close();
-                if (job.cancelled) return false;
-                if (got > 1024 && (expected <= 0 || got > expected / 2)) return true;
-            } catch (Exception ignored) { /* next fallback source */ }
-            finally { job.connection = null; }
-        }
-        return false;
+                if (!chunkOk) {
+                    if (job.cancelled) return false;
+                    urlIdx++; // resume from same offset on next source
+                    if (total <= 0 && got > 1024) break; // unknown total, got data
+                }
+                if (total <= 0 && chunkOk) {
+                    // No Content-Range total: a short chunk means EOF.
+                    // (chunkEnd-got check handled by next request 416 -> next
+                    // URL -> got>1024 break above; keep looping safely.)
+                    if (got > 0 && (got % CHUNK) != 0) break;
+                }
+            }
+        } catch (Exception e) { return false; }
+        if (job.cancelled) return false;
+        return got > 1024 && (total <= 0 || got >= total * 0.98);
     }
 
     private boolean muxMp4(File video, File audio, File outFile) {
@@ -1416,7 +1560,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.1");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.2");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1453,9 +1597,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.1 · open source", chevron(),
+            "About TubeMitra", "Version 4.2 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
