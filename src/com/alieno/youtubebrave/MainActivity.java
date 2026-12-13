@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
                 // JS timers freeze in background, so gating on it (v3.2) meant
                 // the resume never fired after Chromium's hidden pause landed.
                 // The JS itself only plays when actually paused.
-                if (filters != null) js(filters.injectJs());
+                if (filters != null) js(filters.reassertJs());
                 js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
@@ -222,7 +222,8 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
-                String url = req.getUrl().toString().toLowerCase();
+                String rawUrl = req.getUrl().toString();
+                String url = (rawUrl.length() > 512 ? rawUrl.substring(0, 512) : rawUrl).toLowerCase();
                 String host = req.getUrl().getHost() == null ? "" : req.getUrl().getHost().toLowerCase();
                 if (filters != null && filters.isAd(host, url)) {
                     if (stats != null) stats.addAdsBlocked(1);
@@ -240,7 +241,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (filters != null) v.evaluateJavascript(filters.injectJs(), null);
+                if (filters != null) v.evaluateJavascript(filters.reassertJs(), null);
                 applyLoop();
                 CookieManager.getInstance().flush();
             }
@@ -448,7 +449,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.5");
+        ver.setText("v3.6");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -512,7 +513,7 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             if (web == null) return;
             web.onResume(); web.resumeTimers();
-            if (filters != null) js(filters.injectJs());
+            if (filters != null) js(filters.reassertJs());
             // Repeat play/pause: first evaluateJavascript can land while the
             // renderer is still waking from background and get dropped.
             if (cmd.equals("PLAY") || cmd.equals("PAUSE")) {
@@ -746,7 +747,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.5");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.6");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -764,7 +765,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.5");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.6");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -798,9 +799,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 3.5 · open source", chevron(),
+            "About YouTube Brave", "Version 3.6 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v3.5\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v3.6\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

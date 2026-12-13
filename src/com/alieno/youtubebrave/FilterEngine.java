@@ -20,6 +20,8 @@ public class FilterEngine {
     private volatile List<String> remove = new CopyOnWriteArrayList<>();
     private volatile List<String> skip = new CopyOnWriteArrayList<>();
     public volatile int version = 1;
+    private volatile java.util.Set<String> hostSet = java.util.Collections.emptySet();
+    private volatile String cachedInject = null;
 
     private static final String BUILTIN =
       "{\"version\":7,\"hosts\":[\"doubleclick.net\",\"googlesyndication.com\",\"googleadservices.com\"," +
@@ -67,7 +69,7 @@ public class FilterEngine {
             List<String> h = arr(o, "hosts"), p = arr(o, "paths");
             List<String> hi = arrRaw(o, "hideSelectors"), rm = arrRaw(o, "removeSelectors"), sk = arrRaw(o, "skipSelectors");
             if (h.isEmpty() || hi.isEmpty()) return false;
-            hosts = new CopyOnWriteArrayList<>(h); paths = new CopyOnWriteArrayList<>(p);
+            hosts = new CopyOnWriteArrayList<>(h); hostSet = new java.util.HashSet<>(h); paths = new CopyOnWriteArrayList<>(p); cachedInject = null;
             hide = new CopyOnWriteArrayList<>(hi); remove = new CopyOnWriteArrayList<>(rm);
             skip = new CopyOnWriteArrayList<>(sk); version = o.optInt("version", version);
             return true;
@@ -102,7 +104,8 @@ public class FilterEngine {
             if (url == null || !(url.contains("/pagead/") || url.contains("/api/stats/ads")
                     || url.contains("/get_midroll_info") || url.contains("/player/ad_break"))) return false;
         }
-        if (host != null) for (String h : hosts) if (host.equals(h) || host.endsWith("." + h)) return true;
+        if (host != null) { String s = host; java.util.Set<String> hs = hostSet;
+            while (true) { if (hs.contains(s)) return true; int i = s.indexOf('.'); if (i < 0) break; s = s.substring(i + 1); } }
         if (url != null) for (String p : paths) if (url.contains(p)) return true;
         return false;
     }
@@ -111,15 +114,20 @@ public class FilterEngine {
         for (String s : l) { if (sb.length() > 0) sb.append(","); sb.append(s); }
         return sb.toString();
     }
+    /** Light re-assert for watchdog/media commands: no 50KB logo script re-parse. */
+    public String reassertJs() {
+        return "(function(){try{if(window.__ytbEnsureLogo)window.__ytbEnsureLogo();if(window.__ytbStartTick)window.__ytbStartTick();}catch(e){}})();";
+    }
     public String injectJs() {
-        return "(function(){try{if(!window.__ytbRealHidden){var d=Object.getOwnPropertyDescriptor(Document.prototype,'hidden');" +
+        String c = cachedInject; if (c != null) return c;
+        String js = "(function(){try{if(!window.__ytbRealHidden){var d=Object.getOwnPropertyDescriptor(Document.prototype,'hidden');" +
           "window.__ytbRealHidden=d&&d.get?function(){try{return d.get.call(document)}catch(e){return false}}:function(){return false};}}catch(e){}" +
           "try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});" +
           "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});" +
           "document.hasFocus=function(){return true};}catch(e){}" +
           "try{if(!window.__ytbPrune){window.__ytbPrune=1;" +
           "var __del=function(n,d){if(!n||typeof n!=='object'||d>6)return;delete n.adPlacements;delete n.playerAds;delete n.adSlots;delete n.adBreaks;delete n.adBreakParams;delete n.adBreakHeartbeatParams;try{if(n.auxiliaryUi&&n.auxiliaryUi.messageRenderers)delete n.auxiliaryUi.messageRenderers.enforcementMessageViewModel;}catch(e){}for(var k in n)__del(n[k],d+1);};" +
-          "var __jp=JSON.parse;JSON.parse=function(x,r){var o=__jp(x,r);try{__del(o,0);}catch(e){}return o;};" +
+          "var __jp=JSON.parse;JSON.parse=function(x,r){var o=__jp(x,r);try{if(typeof x!=='string'||x.indexOf('adPlacements')>-1||x.indexOf('playerAds')>-1||x.indexOf('adSlots')>-1||x.indexOf('adBreak')>-1||x.indexOf('enforcementMessage')>-1)__del(o,0);}catch(e){}return o;};" +
           "try{if(window.Response&&Response.prototype.json){var __rj=Response.prototype.json;Response.prototype.json=function(){return __rj.apply(this,arguments).then(function(o){try{__del(o,0);}catch(e){}return o;});};}}catch(e){}" +
           "try{var __js=JSON.stringify;JSON.stringify=function(v){var out=__js.apply(this,arguments);try{if(typeof out==='string'&&out.indexOf('\"videoId\"')>-1&&out.indexOf('contentPlaybackContext\":{')>-1&&out.indexOf('isInlinePlaybackNoAd')<0)out=out.replace('contentPlaybackContext\":{','contentPlaybackContext\":{\"isInlinePlaybackNoAd\":true,');}catch(e){}return out;};}catch(e){}" +
           "}}catch(e){}" +
@@ -197,5 +205,6 @@ public class FilterEngine {
           "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
           "var k=m[1]+'|'+t;if(window.__ytbMediaKey!==k){window.__ytbMediaKey=k;AndroidBridge.setMedia(t||'YouTube Brave',m[1]);}}}catch(e){}" +
           "}catch(e){}},1000);};window.__ytbStartTick();})();";
+        cachedInject = js; return js;
     }
 }

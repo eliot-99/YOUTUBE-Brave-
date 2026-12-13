@@ -53,7 +53,8 @@ public class PlaybackService extends Service {
         main.post(() -> {
             if (title != null && !title.isEmpty()) mediaTitle = title;
             positionMs = 0;
-            updateMetadata(); refreshNotification(); refreshSummary();
+            if (session != null && !session.isActive()) session.setActive(true);
+            updateMetadata(); setState(playing, 0); refreshNotification(); refreshSummary();
             if (vid != null && !vid.isEmpty()) new Thread(() -> {
                 try {
                     HttpURLConnection c = (HttpURLConnection) new URL(
@@ -91,6 +92,9 @@ public class PlaybackService extends Service {
         });
         try {
             session.setMediaButtonReceiver(serviceAction("com.alieno.youtubebrave.MEDIA_BUTTON", 6));
+            // Lock-screen quick controls: declare media-button + transport handling.
+            session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
+                           | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         } catch (Exception ignored) {}
         try { updateMetadata(); setState(true, 0); session.setActive(true); }
         catch (Exception ignored) {}
@@ -143,7 +147,7 @@ public class PlaybackService extends Service {
         rv.setTextViewText(R.id.summary_ads, ads);
         rv.setTextViewText(R.id.summary_videos, videos);
         rv.setTextViewText(R.id.summary_top, top);
-        rv.setTextViewText(R.id.summary_version, "v3.5");
+        rv.setTextViewText(R.id.summary_version, "v3.6");
         Intent open = new Intent(this, MainActivity.class)
             .putExtra("open_stats", true)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -175,6 +179,7 @@ public class PlaybackService extends Service {
 
     private void setState(boolean isPlaying, long posMs) {
         if (session == null) return;
+        if (!session.isActive()) session.setActive(true);
         playing = isPlaying;
         positionMs = Math.max(0, posMs);
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
@@ -213,6 +218,8 @@ public class PlaybackService extends Service {
             .setSubText("YouTube Brave")
             .setColor(0xFFE62117)
             .setContentIntent(pi).setOngoing(true)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setShowWhen(false).setOnlyAlertOnce(true)
             .setDeleteIntent(serviceAction("com.alieno.youtubebrave.STOP", 7))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous",
@@ -234,7 +241,9 @@ public class PlaybackService extends Service {
         MediaMetadata.Builder b = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, mediaTitle)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, mediaTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "YouTube Brave · Background play");
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "YouTube Brave")
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, "Background play")
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, "YouTube Brave · Background play");
         if (durationMs > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
         if (artwork != null) {
             b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
