@@ -409,20 +409,29 @@ public class MainActivity extends Activity {
                 Path play = new Path(); play.moveTo(8*u, 5*u); play.lineTo(19*u, 12*u); play.lineTo(8*u, 19*u); play.close();
                 c.drawPath(play, paint);
                 paint.setStyle(Paint.Style.STROKE);
-            } else if (kind == 3) { // bar chart (summary)
-                c.drawLine(4*u, 20*u, 20*u, 20*u, paint);
+            } else if (kind == 3) { // Iconify lucide:chart-column-increasing (summary)
+                Path axis = new Path();
+                axis.moveTo(3.5f*u, 3.5f*u); axis.lineTo(3.5f*u, 20.5f*u); axis.lineTo(20.5f*u, 20.5f*u);
+                c.drawPath(axis, paint);
                 paint.setStyle(Paint.Style.FILL);
-                c.drawRoundRect(new RectF(6*u, 13*u, 9.5f*u, 19*u), 1.2f*u, 1.2f*u, paint);
-                c.drawRoundRect(new RectF(10.8f*u, 8*u, 14.3f*u, 19*u), 1.2f*u, 1.2f*u, paint);
-                c.drawRoundRect(new RectF(15.6f*u, 11*u, 19.1f*u, 19*u), 1.2f*u, 1.2f*u, paint);
+                c.drawRoundRect(new RectF(6.2f*u, 14*u, 8.7f*u, 19.4f*u), 0.8f*u, 0.8f*u, paint);
+                c.drawRoundRect(new RectF(10.7f*u, 10.5f*u, 13.2f*u, 19.4f*u), 0.8f*u, 0.8f*u, paint);
+                c.drawRoundRect(new RectF(15.2f*u, 7*u, 17.7f*u, 19.4f*u), 0.8f*u, 0.8f*u, paint);
                 paint.setStyle(Paint.Style.STROKE);
-            } else if (kind == 4) { // Iconify lucide:refresh-cw
-                c.drawArc(new RectF(3*u, 3*u, 21*u, 21*u), -55, 130, false, paint);
-                Path ah = new Path(); ah.moveTo(21*u, 3*u); ah.lineTo(21*u, 8*u); ah.lineTo(16*u, 8*u);
+                Path trend = new Path();
+                trend.moveTo(6*u, 11.5f*u); trend.lineTo(10.5f*u, 8.5f*u);
+                trend.lineTo(13.5f*u, 10*u); trend.lineTo(19*u, 4.5f*u);
+                c.drawPath(trend, paint);
+                Path tah = new Path();
+                tah.moveTo(15.2f*u, 4.5f*u); tah.lineTo(19*u, 4.5f*u); tah.lineTo(19*u, 8.3f*u);
+                c.drawPath(tah, paint);
+            } else if (kind == 4) { // Iconify lucide:rotate-cw (proper reload)
+                // One open circular arrow: arc ends top-right, arrowhead points clockwise.
+                c.drawArc(new RectF(4*u, 4*u, 20*u, 20*u), 20, 285, false, paint);
+                Path ah = new Path();
+                ah.moveTo(20.5f*u, 4.8f*u); ah.lineTo(20.5f*u, 10.2f*u); ah.lineTo(15.1f*u, 10.2f*u);
                 c.drawPath(ah, paint);
-                c.drawArc(new RectF(3*u, 3*u, 21*u, 21*u), 125, 130, false, paint);
-                Path ah2 = new Path(); ah2.moveTo(8*u, 16*u); ah2.lineTo(3*u, 16*u); ah2.lineTo(3*u, 21*u);
-                c.drawPath(ah2, paint);
+                c.drawLine(16.6f*u, 5.5f*u, 20.5f*u, 10.2f*u, paint);
             } else if (kind == 5) { // headphones (background play)
                 c.drawArc(new RectF(4.5f*u, 4*u, 19.5f*u, 19*u), 180, 180, false, paint);
                 paint.setStyle(Paint.Style.FILL);
@@ -498,7 +507,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.5");
+        ver.setText("v4.6");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -801,7 +810,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.5");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.6");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -1603,7 +1612,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.5");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.6");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1640,9 +1649,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.5 · open source", chevron(),
+            "About TubeMitra", "Version 4.6 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.5\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.6\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
