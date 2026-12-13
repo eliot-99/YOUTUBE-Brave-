@@ -131,7 +131,7 @@ public class FilterEngine {
           "ms.setActionHandler('seekbackward',function(){var v=document.querySelector('video');if(v)v.currentTime-=10});}}catch(e){}" +
           "var s=document.createElement('style');s.textContent='" + join(hide) + "{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(s);" +
-          "setInterval(function(){try{" +
+          "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{if(window.__ytbPip)return;" +
           "var blocked=0;" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
@@ -149,6 +149,6 @@ public class FilterEngine {
           "if(m&&window.AndroidBridge&&AndroidBridge.setMedia){" +
           "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
           "var k=m[1]+'|'+t;if(window.__ytbMediaKey!==k){window.__ytbMediaKey=k;AndroidBridge.setMedia(t||'YouTube Brave',m[1]);}}}catch(e){}" +
-          "}catch(e){}},1000);})();";
+          "}catch(e){}},1000);};window.__ytbStartTick();})();";
     }
 }

@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
             else if (ended || (!backgrounded && !inPip)) shouldPlay = false;
             // Watch/listen time: JS ticks every 400ms while a video element exists.
             long tickNow = System.currentTimeMillis();
-            if (playing && stats != null && lastWatchTick > 0) {
+            if (playing && !inPip && stats != null && lastWatchTick > 0) {
                 long delta = tickNow - lastWatchTick;
                 if (delta > 0 && delta <= 2000) stats.addWatchMs(delta);
             }
@@ -367,7 +367,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.3");
+        ver.setText("v2.4");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -601,19 +601,52 @@ public class MainActivity extends Activity {
         inPip = isInPip;
         if (topBar != null) topBar.setVisibility(isInPip ? View.GONE : View.VISIBLE);
         if (progress != null && isInPip) progress.setVisibility(View.GONE);
+        if (web != null) {
+            // Hardware layer on the WebView forces an offscreen copy of every
+            // video frame; offscreen pre-raster keeps painting the hidden page.
+            // Both stutter PiP. Window stays hardware-accelerated either way.
+            web.setLayerType(isInPip ? View.LAYER_TYPE_NONE : View.LAYER_TYPE_HARDWARE, null);
+            try { web.getSettings().setOffscreenPreRaster(!isInPip); } catch (Exception ignored) {}
+        }
+        if (isInPip) {
+            // Zero periodic work in PiP: no watchdog, no JS tick, no stats.
+            watchdog.removeCallbacks(watchdogTick);
+            requestAudioFocus(); startPlaybackService();
+        } else {
+            watchdog.removeCallbacks(watchdogTick);
+            watchdog.postDelayed(watchdogTick, 2000);
+        }
         js(isInPip ? PIP_ON_JS : PIP_OFF_JS);
-        if (isInPip) enableKeepPlaying();
     }
 
     private static final String PIP_ON_JS =
-        "(function(){window.__ytbPip=1;var s=document.getElementById('ytb-pip');if(!s){s=document.createElement('style');s.id='ytb-pip';" +
+        "(function(){window.__ytbPip=1;" +
+        "try{if(window.__ytbTick){clearInterval(window.__ytbTick);window.__ytbTick=null;}}catch(e){}" +
+        "var v=document.querySelector('video');" +
+        "try{window.__ytbFrozen=[];var n=v;while(n&&n!==document.body){var par=n.parentNode;if(par){" +
+        "for(var i=0;i<par.children.length;i++){var c=par.children[i];" +
+        "if(c!==n&&c.tagName!=='SCRIPT'&&c.tagName!=='STYLE'&&c.style.display!=='none'){" +
+        "window.__ytbFrozen.push([c,c.style.display]);c.style.display='none';}}}n=par;}" +
+        "document.querySelectorAll('video,audio').forEach(function(m){if(m!==v&&!m.paused)m.pause();});}catch(e){}" +
+        "var s=document.getElementById('ytb-pip');if(!s){s=document.createElement('style');s.id='ytb-pip';" +
         "s.textContent='html,body{background:#000!important;overflow:hidden!important}" +
+        "*{animation-play-state:paused!important;transition:none!important}" +
         "body>*{visibility:hidden!important}.html5-video-player,ytm-player,#player,.player-container,video{visibility:visible!important}" +
         ".html5-video-player,ytm-player,#player,.player-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important}" +
-        "video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:100000!important;transform:translateZ(0);will-change:transform}';" +
-        "(document.head||document.documentElement).appendChild(s);}})();";
+        "video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:100000!important}';" +
+        "(document.head||document.documentElement).appendChild(s);}" +
+        "try{var pl=document.querySelector('.html5-video-player')||document.getElementById('movie_player');" +
+        "if(pl&&pl.setPlaybackQualityRange){if(window.__ytbPrevQ==null&&pl.getPlaybackQuality)window.__ytbPrevQ=pl.getPlaybackQuality();" +
+        "pl.setPlaybackQualityRange('tiny','medium');if(pl.setPlaybackQuality)pl.setPlaybackQuality('medium');}}catch(e){}" +
+        "try{if(v){v.playbackRate=1;if(v.paused&&!v.ended&&!window.__ytbUserPause){var r=v.play();if(r&&r.catch)r.catch(function(){});}}}catch(e){}" +
+        "})();";
     private static final String PIP_OFF_JS =
-        "(function(){window.__ytbPip=0;var s=document.getElementById('ytb-pip');if(s)s.remove();})();";
+        "(function(){window.__ytbPip=0;var s=document.getElementById('ytb-pip');if(s)s.remove();" +
+        "try{(window.__ytbFrozen||[]).forEach(function(x){x[0].style.display=x[1];});window.__ytbFrozen=[];}catch(e){}" +
+        "try{var pl=document.querySelector('.html5-video-player')||document.getElementById('movie_player');" +
+        "if(pl&&pl.setPlaybackQualityRange){pl.setPlaybackQualityRange('tiny','highres');" +
+        "if(window.__ytbPrevQ&&pl.setPlaybackQuality)pl.setPlaybackQuality(window.__ytbPrevQ);window.__ytbPrevQ=null;}}catch(e){}" +
+        "try{if(window.__ytbStartTick)window.__ytbStartTick();}catch(e){}})();";
 
     private void requestAudioFocus() {
         try {
@@ -637,6 +670,7 @@ public class MainActivity extends Activity {
         shouldPlay = true; userPaused = false;
         requestAudioFocus();
         startPlaybackService();
+        if (inPip) return; // PiP window is visible; any churn only stutters
         if (filters != null) js(filters.injectJs());
         js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
            "var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play();");
@@ -758,7 +792,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.3");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.4");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -776,7 +810,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.3");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.4");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -811,7 +845,7 @@ public class MainActivity extends Activity {
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
             "About YouTube Brave", "Version 2.1 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v2.3\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v2.4\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -1013,19 +1047,21 @@ public class MainActivity extends Activity {
         // Pause howar agei keep-alive bosao, nahole YouTube agei pause kore dey
         enableKeepPlaying();
         super.onPause();
-        keepWebVisible(); updatePipParams();
+        if (!inPip) keepWebVisible();
+        updatePipParams();
     }
     @Override protected void onStop() {
         backgrounded = true;
         enableKeepPlaying();
         super.onStop();
-        keepWebVisible();
+        if (!inPip) keepWebVisible();
     }
     @Override protected void onResume() {
         super.onResume();
         backgrounded = false;
-        if (web != null) { web.onResume(); web.resumeTimers(); if (filters != null) web.evaluateJavascript(filters.injectJs(), null);
-            if (inPip) js(PIP_ON_JS); }
+        if (web != null) { web.onResume(); web.resumeTimers();
+            if (inPip) js(PIP_ON_JS);
+            else if (filters != null) web.evaluateJavascript(filters.injectJs(), null); }
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) try { web.saveState(out); } catch (Exception ignored) {} }
     @Override public void onBackPressed() {
