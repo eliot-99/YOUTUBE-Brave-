@@ -39,6 +39,10 @@ public class MainActivity extends Activity {
     private IconView pipIcon;
     private boolean autoPip = false;
     private boolean inPip = false;
+    private LinearLayout column;
+    private View floatOverlay;
+    private WindowManager.LayoutParams floatParams;
+    private volatile boolean overlayActive = false;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
     private View customView;
@@ -57,7 +61,7 @@ public class MainActivity extends Activity {
             // the main looper cannot (foreground service keeps the process).
             // PiP window is VISIBLE: keep-alive churn there only stutters video.
             // Only fight Chromium's hidden-window pause when truly backgrounded.
-            if (shouldPlay && !userPaused && backgrounded && !inPip && web != null) {
+            if (shouldPlay && !userPaused && backgrounded && !inPip && !overlayActive && web != null) {
                 keepWebVisible();
                 if (!videoPlaying) js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
@@ -92,7 +96,7 @@ public class MainActivity extends Activity {
             // Unwanted pause while minimised: YouTube/Chromium paused us, the
             // user did not. Keep shouldPlay, ask JS to resume, and do not tell
             // the notification we paused (that desynced play/pause controls).
-            if (!playing && !ended && shouldPlay && !userPaused && (backgrounded || inPip)) {
+            if (!playing && !ended && shouldPlay && !userPaused && (backgrounded || inPip || overlayActive)) {
                 js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
@@ -144,7 +148,7 @@ public class MainActivity extends Activity {
         catch (Exception e) { autoPip = false; }
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF0F0F0F);
-        LinearLayout column = new LinearLayout(this);
+        column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setBackgroundColor(0xFF0F0F0F);
         topBar = buildTopBar();
@@ -367,7 +371,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.4");
+        ver.setText("v2.5");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -451,9 +455,9 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         stylePipButton();
         updatePipParams();
-        if (autoPip && !pipAllowed()) openPipSettings();
+        if (autoPip && !canOverlay()) openOverlaySettings();
         Toast.makeText(this, autoPip
-            ? "Auto PiP ON — minimise korlei video popup hobe"
+            ? "Floating player ON — minimise korlei smooth video popup hobe"
             : "Auto PiP OFF — minimise korle background audio cholbe",
             Toast.LENGTH_SHORT).show();
     }
@@ -557,7 +561,7 @@ public class MainActivity extends Activity {
             PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
                 .setAspectRatio(new Rational(16, 9));
             if (Build.VERSION.SDK_INT >= 31)
-                b.setAutoEnterEnabled(autoPip && (videoPlaying || shouldPlay) && !userPaused);
+                b.setAutoEnterEnabled(autoPip && !canOverlay() && (videoPlaying || shouldPlay) && !userPaused);
             if (web != null && web.getWidth() > 0) {
                 Rect r = new Rect();
                 web.getGlobalVisibleRect(r);
@@ -635,9 +639,6 @@ public class MainActivity extends Activity {
         ".html5-video-player,ytm-player,#player,.player-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important}" +
         "video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:100000!important}';" +
         "(document.head||document.documentElement).appendChild(s);}" +
-        "try{var pl=document.querySelector('.html5-video-player')||document.getElementById('movie_player');" +
-        "if(pl&&pl.setPlaybackQualityRange){if(window.__ytbPrevQ==null&&pl.getPlaybackQuality)window.__ytbPrevQ=pl.getPlaybackQuality();" +
-        "pl.setPlaybackQualityRange('tiny','medium');if(pl.setPlaybackQuality)pl.setPlaybackQuality('medium');}}catch(e){}" +
         "try{if(v){v.playbackRate=1;if(v.paused&&!v.ended&&!window.__ytbUserPause){var r=v.play();if(r&&r.catch)r.catch(function(){});}}}catch(e){}" +
         "})();";
     private static final String PIP_OFF_JS =
@@ -646,6 +647,179 @@ public class MainActivity extends Activity {
         "try{var pl=document.querySelector('.html5-video-player')||document.getElementById('movie_player');" +
         "if(pl&&pl.setPlaybackQualityRange){pl.setPlaybackQualityRange('tiny','highres');" +
         "if(window.__ytbPrevQ&&pl.setPlaybackQuality)pl.setPlaybackQuality(window.__ytbPrevQ);window.__ytbPrevQ=null;}}catch(e){}" +
+        "try{if(window.__ytbStartTick)window.__ytbStartTick();}catch(e){}})();";
+
+
+    // ---- Floating overlay player (v2.5 fundamental rework) ----
+    // Android PiP shrinks the whole WebView into a tiny PiP surface; on the
+    // real phone that stuttered badly through v2.2-v2.4 despite zero-tick
+    // freezes and quality caps. A floating overlay window keeps the WebView
+    // in a normal, visible, hardware-accelerated window at a stable size -
+    // the same rendering path as full-screen playback - so video stays smooth.
+    // PiP remains only as fallback when overlay permission is not granted.
+    private boolean canOverlay() {
+        try { return android.provider.Settings.canDrawOverlays(this); }
+        catch (Exception e) { return false; }
+    }
+
+    private void openOverlaySettings() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+            Toast.makeText(this, "Allow 'Display over other apps' for smooth floating video",
+                    Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Settings > Apps > YouTube Brave > Display over other apps: Allow",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    boolean isOverlayActive() { return overlayActive; }
+
+    private boolean showFloating() {
+        if (overlayActive) return true;
+        if (web == null || column == null || !canOverlay()) return false;
+        if (!videoPlaying && !shouldPlay) return false;
+        try {
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int w = (int) (screenW * 0.82f);
+            int videoH = w * 9 / 16;
+            int handleH = dp(34);
+
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackground(roundedStroke(0xFF0F0F0F, 0xFF333333, 16));
+            box.setClipToOutline(true);
+            box.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View v, Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(16));
+                }
+            });
+            box.setElevation(dp(12));
+
+            // Drag handle with expand + close
+            LinearLayout handle = new LinearLayout(this);
+            handle.setOrientation(LinearLayout.HORIZONTAL);
+            handle.setGravity(Gravity.CENTER_VERTICAL);
+            handle.setPadding(dp(12), 0, dp(6), 0);
+            handle.setBackgroundColor(0xFF171717);
+            TextView title = tv("YouTube Brave", 0xFFF2F2F2, 12.5f, true);
+            handle.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView expand = tv("\u2922", 0xFFFFFFFF, 16, true);
+            expand.setGravity(Gravity.CENTER);
+            expand.setContentDescription("Expand floating player");
+            expand.setClickable(true);
+            expand.setOnClickListener(v -> {
+                hideFloating(false);
+                try {
+                    Intent i = new Intent(this, MainActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+            handle.addView(expand, new LinearLayout.LayoutParams(dp(40), handleH));
+            TextView close = tv("\u2715", 0xFFFFFFFF, 15, true);
+            close.setGravity(Gravity.CENTER);
+            close.setContentDescription("Close floating player");
+            close.setClickable(true);
+            close.setOnClickListener(v -> {
+                shouldPlay = false; userPaused = true;
+                js("window.__ytbUserPause=true;window.__ytbKeep=false;" +
+                   "var v=document.querySelector('video');if(v&&window.__ytbRealPause)window.__ytbRealPause.call(v);else if(v)v.pause();");
+                hideFloating(false);
+            });
+            handle.addView(close, new LinearLayout.LayoutParams(dp(40), handleH));
+            box.addView(handle, new LinearLayout.LayoutParams(-1, handleH));
+
+            // Move the live WebView into the overlay (no reload, no rebuffer)
+            column.removeView(web);
+            box.addView(web, new LinearLayout.LayoutParams(-1, videoH));
+            web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            try { web.getSettings().setOffscreenPreRaster(true); } catch (Exception ignored) {}
+
+            floatParams = new WindowManager.LayoutParams(w, handleH + videoH,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            floatParams.gravity = Gravity.TOP | Gravity.START;
+            floatParams.x = screenW - w - dp(10);
+            floatParams.y = dp(90);
+
+            // Drag by handle
+            final int[] drag = new int[4];
+            handle.setOnTouchListener((v, e) -> {
+                switch (e.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        drag[0] = floatParams.x; drag[1] = floatParams.y;
+                        drag[2] = (int) e.getRawX(); drag[3] = (int) e.getRawY();
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        floatParams.x = drag[0] + (int) e.getRawX() - drag[2];
+                        floatParams.y = Math.max(0, drag[1] + (int) e.getRawY() - drag[3]);
+                        try {
+                            ((WindowManager) getSystemService(WINDOW_SERVICE))
+                                    .updateViewLayout(floatOverlay, floatParams);
+                        } catch (Exception ignored) {}
+                        return true;
+                }
+                return false;
+            });
+
+            ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(box, floatParams);
+            floatOverlay = box;
+            overlayActive = true;
+            requestAudioFocus(); startPlaybackService();
+            js(FLOAT_ON_JS);
+            keepWebVisible();
+            return true;
+        } catch (Exception e) {
+            // Never strand the WebView outside the activity
+            try {
+                if (web != null && web.getParent() == null)
+                    column.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
+            } catch (Exception ignored) {}
+            overlayActive = false; floatOverlay = null;
+            return false;
+        }
+    }
+
+    private void hideFloating(boolean destroying) {
+        if (!overlayActive && floatOverlay == null) return;
+        overlayActive = false;
+        try {
+            if (floatOverlay != null)
+                ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(floatOverlay);
+        } catch (Exception ignored) {}
+        floatOverlay = null;
+        if (!destroying && web != null && column != null && web.getParent() == null) {
+            column.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
+            js(FLOAT_OFF_JS);
+        }
+    }
+
+    // Like PiP CSS (video only) but the ad-skip/stats tick keeps running and
+    // no forced quality switch (that rebuffered). __ytbPip stays 0 on purpose.
+    private static final String FLOAT_ON_JS =
+        "(function(){window.__ytbFloat=1;" +
+        "var v=document.querySelector('video');" +
+        "try{window.__ytbFrozen=[];var n=v;while(n&&n!==document.body){var par=n.parentNode;if(par){" +
+        "for(var i=0;i<par.children.length;i++){var c=par.children[i];" +
+        "if(c!==n&&c.tagName!=='SCRIPT'&&c.tagName!=='STYLE'&&c.style.display!=='none'){" +
+        "window.__ytbFrozen.push([c,c.style.display]);c.style.display='none';}}}n=par;}" +
+        "document.querySelectorAll('video,audio').forEach(function(m){if(m!==v&&!m.paused)m.pause();});}catch(e){}" +
+        "var s=document.getElementById('ytb-pip');if(!s){s=document.createElement('style');s.id='ytb-pip';" +
+        "s.textContent='html,body{background:#000!important;overflow:hidden!important}" +
+        "body>*{visibility:hidden!important}.html5-video-player,ytm-player,#player,.player-container,video{visibility:visible!important}" +
+        ".html5-video-player,ytm-player,#player,.player-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important}" +
+        "video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:100000!important}';" +
+        "(document.head||document.documentElement).appendChild(s);}" +
+        "try{if(v){v.playbackRate=1;if(v.paused&&!v.ended&&!window.__ytbUserPause){var r=v.play();if(r&&r.catch)r.catch(function(){});}}}catch(e){}" +
+        "})();";
+    private static final String FLOAT_OFF_JS =
+        "(function(){window.__ytbFloat=0;var s=document.getElementById('ytb-pip');if(s)s.remove();" +
+        "try{(window.__ytbFrozen||[]).forEach(function(x){x[0].style.display=x[1];});window.__ytbFrozen=[];}catch(e){}" +
         "try{if(window.__ytbStartTick)window.__ytbStartTick();}catch(e){}})();";
 
     private void requestAudioFocus() {
@@ -670,7 +844,7 @@ public class MainActivity extends Activity {
         shouldPlay = true; userPaused = false;
         requestAudioFocus();
         startPlaybackService();
-        if (inPip) return; // PiP window is visible; any churn only stutters
+        if (inPip || overlayActive) return; // popup window is visible; churn only stutters
         if (filters != null) js(filters.injectJs());
         js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
            "var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play();");
@@ -792,7 +966,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.4");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.5");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -810,19 +984,19 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.4");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.5");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
         sheet.addView(settingsRow(1, autoPip ? 0xFFE62117 : 0xFF262626, 0xFFFFFFFF,
-            "Auto picture-in-picture",
-            autoPip ? "On — minimise = video popup"
+            "Floating player (auto popup)",
+            autoPip ? "On — minimise = smooth floating video"
                     : "Off — minimise = background audio",
             togglePill(autoPip),
             v -> { toggleAutoPip(); showSettings(); }));
         sheet.addView(settingsRow(1, 0xFF14202E, 0xFF7AB8FF,
-            "Picture-in-picture now", "Float the playing video over other apps", chevron(),
-            v -> { closeSettings(); enterPip(); }));
+            "Floating player now", "Smooth floating video over other apps", chevron(),
+            v -> { closeSettings(); if (!showFloating()) enterPip(); }));
         sheet.addView(settingsRow(4, 0xFF262626, 0xFFF2F2F2,
             "Reload page", "Refresh YouTube", chevron(),
             v -> { closeSettings(); if (web != null) web.reload(); }));
@@ -843,9 +1017,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 2.1 · open source", chevron(),
+            "About YouTube Brave", "Version 2.5 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v2.4\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v2.5\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -1034,8 +1208,9 @@ public class MainActivity extends Activity {
         super.onUserLeaveHint();
         // Auto-PiP ON (lal button) + video cholche: minimise korlei popup.
         // OFF thakle background audio-i cholbe, popup asbe na.
-        if (autoPip && (videoPlaying || shouldPlay) && !userPaused && !inPip) {
+        if (autoPip && (videoPlaying || shouldPlay) && !userPaused && !inPip && !overlayActive) {
             enableKeepPlaying();
+            if (showFloating()) return;
             if (enterPip(true)) return;
         }
         enableKeepPlaying();
@@ -1059,6 +1234,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         backgrounded = false;
+        if (overlayActive) hideFloating(false);
         if (web != null) { web.onResume(); web.resumeTimers();
             if (inPip) js(PIP_ON_JS);
             else if (filters != null) web.evaluateJavascript(filters.injectJs(), null); }
@@ -1071,6 +1247,7 @@ public class MainActivity extends Activity {
         if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
     @Override protected void onDestroy() {
+        if (overlayActive) hideFloating(true);
         watchdog.removeCallbacks(watchdogTick);
         if (instance == this) instance = null;
         if (stats != null) stats.flush(true);

@@ -85,7 +85,7 @@ public class LaunchTest {
     // Second child: plain version text with no background badge
     assertTrue(bar.getChildAt(1) instanceof android.widget.TextView);
     android.widget.TextView ver = (android.widget.TextView) bar.getChildAt(1);
-    assertEquals("v2.2", ver.getText().toString());
+    assertEquals("v2.5", ver.getText().toString());
     assertNull(ver.getBackground());
     System.out.println("TOPBAR_LOGO_VERSION_OK");
   }
