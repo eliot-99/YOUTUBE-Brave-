@@ -8,6 +8,7 @@ import android.media.session.PlaybackState;
 import android.os.*;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.widget.RemoteViews;
 import java.net.HttpURLConnection;
 import java.net.URL;
 
@@ -23,6 +24,10 @@ public class PlaybackService extends Service {
     private boolean playing = true;
     private long positionMs = 0;
     private long durationMs = 0;
+    private StatsStore summaryStats;
+    private final Runnable summaryTick = new Runnable() {
+        @Override public void run() { refreshSummary(); main.postDelayed(this, 30000); }
+    };
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -48,7 +53,7 @@ public class PlaybackService extends Service {
         main.post(() -> {
             if (title != null && !title.isEmpty()) mediaTitle = title;
             positionMs = 0;
-            updateMetadata(); refreshNotification();
+            updateMetadata(); refreshNotification(); refreshSummary();
             if (vid != null && !vid.isEmpty()) new Thread(() -> {
                 try {
                     HttpURLConnection c = (HttpURLConnection) new URL(
@@ -105,6 +110,67 @@ public class PlaybackService extends Service {
                 else startForeground(1, n);
             } catch (Exception ignored) { stopSelf(); }
         }
+        refreshSummary();
+        main.removeCallbacks(summaryTick);
+        main.postDelayed(summaryTick, 30000);
+    }
+
+    /** Always-on professional summary card: listening today, ads blocked,
+     *  videos today and top song. Tap opens the stats sheet. Low importance,
+     *  ongoing while the app/service lives; removed when app is closed. */
+    private Notification buildSummaryNotification() {
+        String ch = "summary";
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            NotificationChannel c = new NotificationChannel(ch, "Today's Summary", NotificationManager.IMPORTANCE_LOW);
+            c.setShowBadge(false);
+            nm.createNotificationChannel(c);
+        }
+        if (summaryStats == null) { try { summaryStats = new StatsStore(this); } catch (Exception e) { summaryStats = null; } }
+        String listening = "0m", ads = "0", videos = "0";
+        String top = "Top song: play something to start today's history";
+        if (summaryStats != null) {
+            try {
+                listening = StatsStore.fmtDuration(summaryStats.watchTodayMs());
+                ads = StatsStore.fmtCount(summaryStats.adsToday());
+                videos = String.valueOf(summaryStats.videosToday());
+                String[] t = summaryStats.topSongToday();
+                if (t != null) top = "Top song: " + t[0] + "  \u00b7  " + StatsStore.fmtDuration(Long.parseLong(t[1]));
+            } catch (Exception ignored) {}
+        }
+        RemoteViews rv = new RemoteViews(getPackageName(), R.layout.notification_summary);
+        rv.setTextViewText(R.id.summary_listening, listening);
+        rv.setTextViewText(R.id.summary_ads, ads);
+        rv.setTextViewText(R.id.summary_videos, videos);
+        rv.setTextViewText(R.id.summary_top, top);
+        rv.setTextViewText(R.id.summary_version, "v3.2");
+        Intent open = new Intent(this, MainActivity.class)
+            .putExtra("open_stats", true)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 10, open,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+            ? new Notification.Builder(this, ch) : new Notification.Builder(this);
+        return b.setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Today's summary")
+            .setContentText(listening + " listening  \u00b7  " + ads + " ads blocked")
+            .setSubText("YouTube Brave")
+            .setColor(0xFFE62117)
+            .setContentIntent(pi)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCustomContentView(rv)
+            .setCustomBigContentView(rv)
+            .setStyle(new Notification.DecoratedCustomViewStyle())
+            .build();
+    }
+    public void refreshSummary() {
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            nm.notify(2, buildSummaryNotification());
+        } catch (Exception ignored) {}
     }
 
     private void setState(boolean isPlaying, long posMs) {
@@ -208,6 +274,8 @@ public class PlaybackService extends Service {
                     }
                 }
             } else if (a.equals("com.alieno.youtubebrave.STOP")) {
+                main.removeCallbacks(summaryTick);
+                try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(2); } catch (Exception ignored) {}
                 command("PAUSE", -1);
                 try { stopForeground(true); } catch (Exception ignored) {}
                 stopSelf();

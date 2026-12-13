@@ -76,7 +76,7 @@ public class MainActivity extends Activity {
             if (shouldPlay && !userPaused && backgrounded && !focusLost && !inCall() && web != null) {
                 keepWebVisible();
                 // Always send the resume check: videoPlaying goes stale when
-                // JS timers freeze in background, so gating on it (v3.1) meant
+                // JS timers freeze in background, so gating on it (v3.2) meant
                 // the resume never fired after Chromium's hidden pause landed.
                 // The JS itself only plays when actually paused.
                 if (filters != null) js(filters.injectJs());
@@ -132,7 +132,7 @@ public class MainActivity extends Activity {
             long tickNow = System.currentTimeMillis();
             if (playing && stats != null && lastWatchTick > 0) {
                 long delta = tickNow - lastWatchTick;
-                if (delta > 0 && delta <= 2000) stats.addWatchMs(delta);
+                if (delta > 0 && delta <= 2000) { stats.addWatchMs(delta); stats.addSongMs(lastTitle, delta); }
             }
             lastWatchTick = playing ? tickNow : 0;
             long now = System.currentTimeMillis();
@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
             if (videoId.equals(lastVideoId) && title.equals(lastTitle)) return;
             boolean newVideo = !videoId.equals(lastVideoId);
             lastVideoId = videoId; lastTitle = title;
-            if (newVideo && stats != null) stats.addVideo();
+            if (newVideo && stats != null) { stats.addVideo(); stats.noteSongPlay(title); }
             PlaybackService svc = PlaybackService.instance;
             if (svc != null) svc.updateMedia(title, videoId);
             else startPlaybackService();
@@ -275,7 +275,7 @@ public class MainActivity extends Activity {
 
         // Pull-to-refresh: only at very top of page, strong downward pull.
         // Never consumes touches below threshold, so scroll/video controls
-        // behave exactly as v3.1.
+        // behave exactly as v3.2.
         web.setOnTouchListener(new View.OnTouchListener() {
             private float downY = -1, downX = -1; private boolean pulling = false;
             @Override public boolean onTouch(View v, MotionEvent e) {
@@ -327,6 +327,8 @@ public class MainActivity extends Activity {
             else start = u.replace("www.youtube.com", "m.youtube.com");
         }
         if (b != null) web.restoreState(b); else web.loadUrl(start);
+        if (in != null && in.getBooleanExtra("open_stats", false))
+            root.postDelayed(() -> showStats(), 350);
         startPlaybackService();
         watchdog.postDelayed(watchdogTick, 1500);
     }
@@ -445,7 +447,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.1");
+        ver.setText("v3.2");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -600,7 +602,7 @@ public class MainActivity extends Activity {
         if (userPaused || (!shouldPlay && !videoPlaying)) return; // user paused: minimise must not resume
         shouldPlay = true;
         // Do NOT request audio focus here: Chromium holds it while playing,
-        // and stealing it on minimise is what paused the video (v3.1). Call
+        // and stealing it on minimise is what paused the video (v3.2). Call
         // pause is handled by Chromium's own focus loss + inCall() gate.
         startPlaybackService();
         if (filters != null) js(filters.injectJs());
@@ -722,7 +724,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.1");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.2");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -740,7 +742,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.1");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.2");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -774,9 +776,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 3.1 · open source", chevron(),
+            "About YouTube Brave", "Version 3.2 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v3.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v3.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -958,6 +960,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent in) {
         super.onNewIntent(in); setIntent(in);
+        if (in != null && in.getBooleanExtra("open_stats", false)) { showStats(); return; }
         if (web != null && in != null && in.getData() != null) web.loadUrl(in.getData().toString().replace("www.youtube.com","m.youtube.com"));
     }
 
