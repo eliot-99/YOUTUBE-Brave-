@@ -195,17 +195,6 @@ public class MainActivity extends Activity {
         pullLp.setMargins(0, dp(64), 0, 0);
         // added to root below, after root exists in view hierarchy order
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
-        // Same-background rectangle over the YouTube header logo (per Gurudev):
-        // m.youtube.com header is ~54dp tall directly under our top bar, logo
-        // sits at its left. Solid #0F0F0F matches the page background exactly,
-        // so the logo is fully covered with no visible box. Fullscreen custom
-        // view is added later, so it still covers this in fullscreen.
-        View logoCover = new View(this);
-        logoCover.setBackgroundColor(0xFF0F0F0F);
-        FrameLayout.LayoutParams coverLp = new FrameLayout.LayoutParams(dp(124), dp(54));
-        coverLp.gravity = Gravity.TOP | Gravity.LEFT;
-        coverLp.setMargins(0, dp(54), 0, 0);
-        root.addView(logoCover, coverLp);
         root.addView(pullIndicator, pullLp);
         setContentView(root);
 
@@ -459,7 +448,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.3");
+        ver.setText("v3.4");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -757,7 +746,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.3");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.4");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -775,7 +764,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.3");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.4");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -809,9 +798,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 3.3 · open source", chevron(),
+            "About YouTube Brave", "Version 3.4 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v3.3\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v3.4\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

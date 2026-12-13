@@ -123,6 +123,19 @@ public class FilterEngine {
           "try{if(window.Response&&Response.prototype.json){var __rj=Response.prototype.json;Response.prototype.json=function(){return __rj.apply(this,arguments).then(function(o){try{__del(o,0);}catch(e){}return o;});};}}catch(e){}" +
           "try{var __js=JSON.stringify;JSON.stringify=function(v){var out=__js.apply(this,arguments);try{if(typeof out==='string'&&out.indexOf('\"videoId\"')>-1&&out.indexOf('contentPlaybackContext\":{')>-1&&out.indexOf('isInlinePlaybackNoAd')<0)out=out.replace('contentPlaybackContext\":{','contentPlaybackContext\":{\"isInlinePlaybackNoAd\":true,');}catch(e){}return out;};}catch(e){}" +
           "}}catch(e){}" +
+          // Hide the YouTube header logo with CSS only (no overlay rectangle).
+          // visibility (not display) keeps the header layout/space intact so
+          // Gurudev's own logo can be placed there later. Idempotent and run
+          // before the __ytb guard so every inject re-asserts it after SPA nav.
+          "try{if(!document.getElementById('__ytbLogoHide')){var __ls=document.createElement('style');__ls.id='__ytbLogoHide';" +
+          "__ls.textContent='ytm-home-logo>*:not(.__ytbBraveLogo),.mobile-topbar-logo>*:not(.__ytbBraveLogo),ytm-mobile-topbar-renderer a[aria-label=\"YouTube Home\"]>*:not(.__ytbBraveLogo),ytd-topbar-logo-renderer>*:not(.__ytbBraveLogo),a#logo>*:not(.__ytbBraveLogo){visibility:hidden!important;opacity:0!important}img.__ytbBraveLogo{visibility:visible!important;opacity:1!important}';" +
+          "(document.head||document.documentElement).appendChild(__ls);}}catch(e){}" +
+          "try{window.__ytbEnsureLogo=function(){try{var host=document.querySelector('ytm-home-logo')||document.querySelector('.mobile-topbar-logo')||document.querySelector('a#logo');if(!host)return;" +
+          "var img=document.querySelector('img.__ytbBraveLogo');" +
+          "if(!img){img=document.createElement('img');img.className='__ytbBraveLogo';img.alt='BraveTube';" +
+          "img.style.cssText='height:22px;width:auto;display:block;visibility:visible!important;opacity:1!important;cursor:pointer';" +
+          "img.onclick=function(){location.href='/'};img.src='" + BraveLogo.DATA_URI + "';}" +
+          "if(img.parentNode!==host)host.appendChild(img);}catch(e){}};window.__ytbEnsureLogo();}catch(e){}" +
           "if(window.__ytb)return;window.__ytb=1;window.__ytbKeep=false;window.__ytbUserPause=false;" +
           "var __ytbPlaying=function(){var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended)};" +
           "['visibilitychange','pagehide','blur'].forEach(function(ev){" +
@@ -152,7 +165,7 @@ public class FilterEngine {
           "var s=document.createElement('style');s.textContent='" + join(hide) + "{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(s);" +
           "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{" +
-          "var blocked=0;try{var __pr=window.ytInitialPlayerResponse;if(__pr){delete __pr.adPlacements;delete __pr.playerAds;delete __pr.adSlots;delete __pr.adBreaks;try{if(__pr.auxiliaryUi&&__pr.auxiliaryUi.messageRenderers)delete __pr.auxiliaryUi.messageRenderers.enforcementMessageViewModel;}catch(e){}}}catch(e){}" +
+          "if(window.__ytbEnsureLogo)window.__ytbEnsureLogo();var blocked=0;try{var __pr=window.ytInitialPlayerResponse;if(__pr){delete __pr.adPlacements;delete __pr.playerAds;delete __pr.adSlots;delete __pr.adBreaks;try{if(__pr.auxiliaryUi&&__pr.auxiliaryUi.messageRenderers)delete __pr.auxiliaryUi.messageRenderers.enforcementMessageViewModel;}catch(e){}}}catch(e){}" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
           "if(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting'))&&v){v.muted=true;" +
