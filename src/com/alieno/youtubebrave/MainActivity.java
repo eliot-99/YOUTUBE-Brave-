@@ -46,6 +46,11 @@ public class MainActivity extends Activity {
     private View topBar;
     private View statsOverlay;
     private View settingsOverlay;
+    private View screenOverlay;
+    private String currentScreen = "";
+    private int downloadsFilter = 0; // 0=All, 1=Videos, 2=Audio
+    private int downloadsGen = 0;
+    private List<DlItem> downloadsItems = new ArrayList<>();
     private LinearLayout downloadPopupStack;
     private TextView pullIndicator;
     private boolean loopEnabled = false;
@@ -528,7 +533,7 @@ public class MainActivity extends Activity {
         // No rounded clip: melting drips must stay fully visible.
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v5.0");
+        ver.setText("v5.1");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -567,7 +572,7 @@ public class MainActivity extends Activity {
         dlLp.setMargins(0, 0, dp(8), 0);
         bar.addView(dlTop, dlLp);
 
-        View menu = iconButton(2, "Settings");
+        View menu = iconButton(2, "Menu");
         menu.setOnClickListener(v -> showSettings());
         bar.addView(menu, new LinearLayout.LayoutParams(dp(40), dp(40)));
         return bar;
@@ -788,6 +793,74 @@ public class MainActivity extends Activity {
         return sheet;
     }
 
+
+    // ---- Full screens: Menu and Downloads are separate screens with proper
+    // back navigation, not bottom drawers (per Gurudev, v5.1). ----
+    private void closeScreen() {
+        if (screenOverlay != null && root != null) root.removeView(screenOverlay);
+        screenOverlay = null;
+        currentScreen = "";
+    }
+
+    private LinearLayout screenShell(String title, String subtitle, String screen,
+                                     final Runnable backAction) {
+        closeSettings();
+        if (screenOverlay != null && root != null) root.removeView(screenOverlay);
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[]{0xFF171717, 0xFF0B0B0B}));
+        overlay.setClickable(true); // block touches reaching the page behind
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        // Header: back button + title/subtitle + logo mark
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(16), dp(16), dp(16), dp(12));
+        TextView back = tv("\u2190", 0xFFF2F2F2, 21, true);
+        back.setGravity(Gravity.CENTER);
+        back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+            roundedStroke(0xFF242424, 0xFF383838, 999), rounded(0xFFFFFFFF, 999)));
+        back.setClickable(true);
+        back.setContentDescription("Back");
+        back.setOnClickListener(v -> backAction.run());
+        head.addView(back, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout headText = new LinearLayout(this);
+        headText.setOrientation(LinearLayout.VERTICAL);
+        headText.addView(tv(title, 0xFFFFFFFF, 23, true));
+        TextView sub = tv(subtitle, 0xFF9A9A9A, 12.5f, false);
+        sub.setPadding(0, dp(2), 0, 0);
+        headText.addView(sub);
+        LinearLayout.LayoutParams htLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        htLp.setMargins(dp(14), 0, dp(10), 0);
+        head.addView(headText, htLp);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.splash_icon);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setContentDescription("TubeMitra");
+        head.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        page.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        View divider = new View(this);
+        divider.setBackgroundColor(0xFF2A2A2A);
+        page.addView(divider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(16), dp(18), dp(30));
+        scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        overlay.addView(page, new FrameLayout.LayoutParams(-1, -1));
+        screenOverlay = overlay;
+        currentScreen = screen;
+        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        overlay.setAlpha(0f);
+        overlay.setTranslationX(dp(56));
+        overlay.animate().alpha(1f).translationX(0f).setDuration(260)
+            .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        return content;
+    }
+
     private View settingsRow(int iconKind, int tileColor, int iconColor,
                              String title, String subtitle, View trailing,
                              View.OnClickListener click) {
@@ -831,7 +904,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v5.0");
+        LinearLayout sheet = screenShell(title, "TubeMitra v5.1", "info", () -> showSettings());
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -841,7 +914,7 @@ public class MainActivity extends Activity {
         ok.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
             rounded(0xFFE62117, 16), rounded(0xFFFFFFFF, 16)));
         ok.setClickable(true);
-        ok.setOnClickListener(v -> closeSettings());
+        ok.setOnClickListener(v -> showSettings());
         LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(-1, dp(50));
         okLp.setMargins(0, dp(10), 0, 0);
         sheet.addView(ok, okLp);
@@ -1685,31 +1758,79 @@ public class MainActivity extends Activity {
 
     private void showDownloads() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Downloads", "Videos and audio from TubeMitra");
+        final LinearLayout content = screenShell("Downloads",
+            "Videos and audio from TubeMitra", "downloads", () -> showSettings());
         TextView loading = tv("Loading downloads...", 0xFF9A9A9A, 14, false);
         loading.setPadding(dp(4), dp(8), dp(4), dp(12));
-        sheet.addView(loading);
+        content.addView(loading);
+        final int gen = ++downloadsGen;
         new Thread(() -> {
             List<DlItem> items = queryDownloads();
             runOnUiThread(() -> {
-                sheet.removeView(loading);
-                if (items.isEmpty()) {
-                    TextView empty = tv("No downloads yet.\n\nOpen a video and tap the download button - saved videos and audio will show here.",
-                        0xFF9A9A9A, 14.5f, false);
-                    empty.setLineSpacing(dp(3), 1.15f);
-                    empty.setPadding(dp(4), dp(8), dp(4), dp(14));
-                    sheet.addView(empty);
-                    return;
-                }
-                long total = 0;
-                for (DlItem it : items) total += Math.max(0, it.size);
-                TextView head = tv(items.size() + (items.size() == 1 ? " item" : " items")
-                    + "  ·  " + fmtBytes(total), 0xFF9A9A9A, 12.5f, true);
-                head.setPadding(dp(4), 0, dp(4), dp(10));
-                sheet.addView(head);
-                for (DlItem it : items) sheet.addView(downloadItemRow(it));
+                // Stale result: user already navigated away or refreshed.
+                if (gen != downloadsGen || !"downloads".equals(currentScreen)) return;
+                downloadsItems = items;
+                renderDownloads(content);
             });
         }).start();
+    }
+
+    private TextView filterChip(String label, boolean selected, View.OnClickListener click) {
+        TextView chip = tv(label, selected ? 0xFFFFFFFF : 0xFFBDBDBD, 13.5f, true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(16), dp(9), dp(16), dp(9));
+        chip.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+            selected ? rounded(0xFFE62117, 999)
+                     : roundedStroke(0xFF1B1B1B, 0xFF383838, 999),
+            rounded(0xFFFFFFFF, 999)));
+        chip.setClickable(true);
+        chip.setContentDescription(label + (selected ? ", selected" : ""));
+        chip.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.setMargins(0, 0, dp(8), 0);
+        chip.setLayoutParams(lp);
+        return chip;
+    }
+
+    private void renderDownloads(final LinearLayout content) {
+        content.removeAllViews();
+        int videos = 0, audios = 0;
+        for (DlItem it : downloadsItems) { if (it.isAudio()) audios++; else videos++; }
+        LinearLayout chips = new LinearLayout(this);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.addView(filterChip("All  " + downloadsItems.size(), downloadsFilter == 0,
+            v -> { downloadsFilter = 0; renderDownloads(content); }));
+        chips.addView(filterChip("Videos  " + videos, downloadsFilter == 1,
+            v -> { downloadsFilter = 1; renderDownloads(content); }));
+        chips.addView(filterChip("Audio  " + audios, downloadsFilter == 2,
+            v -> { downloadsFilter = 2; renderDownloads(content); }));
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(-1, -2);
+        chipsLp.setMargins(0, 0, 0, dp(14));
+        content.addView(chips, chipsLp);
+        List<DlItem> shown = new ArrayList<>();
+        long total = 0;
+        for (DlItem it : downloadsItems) {
+            if (downloadsFilter == 1 && it.isAudio()) continue;
+            if (downloadsFilter == 2 && !it.isAudio()) continue;
+            shown.add(it);
+            total += Math.max(0, it.size);
+        }
+        if (shown.isEmpty()) {
+            String msg = downloadsItems.isEmpty()
+                ? "No downloads yet.\n\nOpen a video and tap the download button - saved videos and audio will show here."
+                : downloadsFilter == 1 ? "No downloaded videos yet."
+                : "No downloaded audio yet.";
+            TextView empty = tv(msg, 0xFF9A9A9A, 14.5f, false);
+            empty.setLineSpacing(dp(3), 1.15f);
+            empty.setPadding(dp(4), dp(8), dp(4), dp(14));
+            content.addView(empty);
+            return;
+        }
+        TextView head = tv(shown.size() + (shown.size() == 1 ? " item" : " items")
+            + "  \u00b7  " + fmtBytes(total), 0xFF9A9A9A, 12.5f, true);
+        head.setPadding(dp(4), 0, dp(4), dp(10));
+        content.addView(head);
+        for (DlItem it : shown) content.addView(downloadItemRow(it));
     }
 
     private View downloadAction(int kind, int color, String desc, View.OnClickListener click) {
@@ -1845,19 +1966,19 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v5.0");
+        LinearLayout sheet = screenShell("Menu", "Ad-block ON  \u00b7  v5.1", "settings", () -> closeScreen());
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
-            v -> { closeSettings(); showStats(); }));
+            v -> { showStats(); }));
         sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80,
             "Download video", "All resolutions, audio, multiple sources", chevron(),
-            v -> { closeSettings(); startDownloadPicker(); }));
+            v -> { closeScreen(); startDownloadPicker(); }));
         sheet.addView(settingsRow(10, 0xFF2A1A10, 0xFFFFB86B,
             "Downloads", "Downloaded videos and audio", chevron(),
-            v -> { closeSettings(); showDownloads(); }));
+            v -> { showDownloads(); }));
         sheet.addView(settingsRow(4, 0xFF262626, 0xFFF2F2F2,
             "Reload page", "Refresh YouTube", chevron(),
-            v -> { closeSettings(); if (web != null) web.reload(); }));
+            v -> { closeScreen(); if (web != null) web.reload(); }));
         sheet.addView(settingsRow(8, loopEnabled ? 0xFF2E1717 : 0xFF262626, loopEnabled ? 0xFFFF6B5E : 0xFFF2F2F2,
             "Loop video", loopEnabled ? "ON \u00b7 current video repeats" : "OFF \u00b7 tap to repeat current video",
             tv(loopEnabled ? "ON" : "OFF", loopEnabled ? 0xFFFF6B5E : 0xFF8A8A8A, 13, true),
@@ -1879,15 +2000,15 @@ public class MainActivity extends Activity {
         sheet.addView(settingsRow(6, 0xFF2E1717, 0xFFFF8A7A,
             "Clear cookies and cache", "Signs you out of YouTube", chevron(),
             v -> {
-                closeSettings();
+                closeScreen();
                 CookieManager.getInstance().removeAllCookies(null);
                 if (web != null) { web.clearCache(true); web.loadUrl("https://m.youtube.com/"); }
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 5.0 · open source", chevron(),
+            "About TubeMitra", "Version 5.1 \u00b7 open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v5.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v5.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -2068,7 +2189,10 @@ public class MainActivity extends Activity {
         super.onNewIntent(in); setIntent(in);
         if (in != null && in.getBooleanExtra("open_stats", false)) { showStats(); return; }
         String shared = extractYouTubeUrl(in);
-        if (web != null && shared != null) { web.loadUrl(shared); autoplaySoon(); }
+        if (web != null && shared != null) {
+            closeStats(); closeSettings(); closeScreen();
+            web.loadUrl(shared); autoplaySoon();
+        }
     }
 
     @Override public void onUserLeaveHint() {
@@ -2100,8 +2224,13 @@ public class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) try { web.saveState(out); } catch (Exception ignored) {} }
     @Override public void onBackPressed() {
-        if (settingsOverlay != null) { closeSettings(); return; }
         if (statsOverlay != null) { closeStats(); return; }
+        if (settingsOverlay != null) { closeSettings(); return; }
+        if (screenOverlay != null) {
+            if ("downloads".equals(currentScreen) || "info".equals(currentScreen)) showSettings();
+            else closeScreen();
+            return;
+        }
         if (customView != null && web != null) { web.getWebChromeClient().onHideCustomView(); return; }
         if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
