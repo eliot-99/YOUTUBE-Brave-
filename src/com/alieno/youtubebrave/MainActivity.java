@@ -420,12 +420,20 @@ public class MainActivity extends Activity {
                 c.drawCircle(12*u, 8*u, 1.5f*u, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 c.drawLine(12*u, 11.5f*u, 12*u, 16.5f*u, paint);
-            } else if (kind == 8) { // loop arrows
-                c.drawArc(new RectF(5*u, 5*u, 19*u, 19*u), -60, 240, false, paint);
-                Path a1 = new Path(); a1.moveTo(18.6f*u, 3.4f*u); a1.lineTo(18.8f*u, 8.6f*u); a1.lineTo(13.8f*u, 7.2f*u);
+            } else if (kind == 8) { // loop/repeat: two opposite horizontal arrows
+                // Distinct from Reload (kind 4, single circular arrow): repeat
+                // is a rounded-rectangle loop - top arrow right, bottom left.
+                Path top = new Path();
+                top.moveTo(7*u, 17*u); top.lineTo(7*u, 10*u);
+                top.cubicTo(7*u, 7.5f*u, 8.5f*u, 6*u, 11*u, 6*u); top.lineTo(17*u, 6*u);
+                c.drawPath(top, paint);
+                Path a1 = new Path(); a1.moveTo(14.5f*u, 2.8f*u); a1.lineTo(17.8f*u, 6*u); a1.lineTo(14.5f*u, 9.2f*u);
                 c.drawPath(a1, paint);
-                c.drawArc(new RectF(5*u, 5*u, 19*u, 19*u), 120, 240, false, paint);
-                Path a2 = new Path(); a2.moveTo(5.4f*u, 20.6f*u); a2.lineTo(5.2f*u, 15.4f*u); a2.lineTo(10.2f*u, 16.8f*u);
+                Path bot = new Path();
+                bot.moveTo(17*u, 7*u); bot.lineTo(17*u, 14*u);
+                bot.cubicTo(17*u, 16.5f*u, 15.5f*u, 18*u, 13*u, 18*u); bot.lineTo(7*u, 18*u);
+                c.drawPath(bot, paint);
+                Path a2 = new Path(); a2.moveTo(9.5f*u, 14.8f*u); a2.lineTo(6.2f*u, 18*u); a2.lineTo(9.5f*u, 21.2f*u);
                 c.drawPath(a2, paint);
             } else if (kind == 9) { // download arrow
                 c.drawLine(12*u, 4*u, 12*u, 15*u, paint);
@@ -468,7 +476,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.2");
+        ver.setText("v4.3");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -771,7 +779,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.2");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.3");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -847,6 +855,9 @@ public class MainActivity extends Activity {
                 .put("osName", "iPhone").put("osVersion", "18.3.2.22D82");
             if (client[0].equals("ANDROID_VR")) c.put("androidSdkVersion", 32)
                 .put("deviceMake", "Oculus").put("deviceModel", "Quest 3").put("osName", "Android").put("osVersion", "12L");
+            if (client[0].equals("VISIONOS"))
+                c.put("deviceMake", "Apple").put("deviceModel", "RealityDevice17,1")
+                 .put("osName", "visionOS").put("osVersion", "26.5.23O471");
             if (visitorData != null && !visitorData.isEmpty()) c.put("visitorData", visitorData);
             JSONObject body = new JSONObject()
                 .put("context", new JSONObject().put("client", c))
@@ -863,6 +874,13 @@ public class MainActivity extends Activity {
             conn.setRequestProperty("User-Agent", client[2]);
             conn.setRequestProperty("X-YouTube-Client-Name", client[3]);
             conn.setRequestProperty("X-YouTube-Client-Version", client[1]);
+            conn.setRequestProperty("Origin", "https://www.youtube.com");
+            // yt-dlp smoke test (v4.3): without the visitor-id header the
+            // player API answers LOGIN_REQUIRED and returns no formats;
+            // with it, VISIONOS returns unciphered adaptive URLs that
+            // download with plain GET (200) and Range (206).
+            if (visitorData != null && !visitorData.isEmpty())
+                conn.setRequestProperty("X-Goog-Visitor-Id", visitorData);
             try {
                 String cookies = CookieManager.getInstance().getCookie("https://www.youtube.com");
                 if (cookies != null && !cookies.isEmpty())
@@ -939,6 +957,9 @@ public class MainActivity extends Activity {
             String key = (apiKey == null || apiKey.isEmpty())
                 ? "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w" : apiKey;
             String[][] clients = {
+                // Trusted extractor first: yt-dlp's current default client.
+                // Smoke-tested 2026-12-14: actual merged MP4 download OK.
+                {"VISIONOS", "1.02", "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15", "101"},
                 {"ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip", "3"},
                 {"IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)", "5"},
                 {"ANDROID_VR", "1.65.10", "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; Quest 3) gzip", "28"},
@@ -974,7 +995,7 @@ public class MainActivity extends Activity {
                 ? b.height - a.height
                 : (a.kind.equals("muxed") ? -1 : 1) - (b.kind.equals("muxed") ? -1 : 1));
             Collections.sort(audios, (a, b) -> Long.compare(b.bitrate, a.bitrate));
-            // Fewer, working options only (v4.2): curated MP4 ladder
+            // Fewer, working options only (v4.3): curated MP4 ladder
             // 1080/720/480/360 (muxed preferred at same height) + best M4A
             // audio. WebM/video-only/4K rows dropped - they were the ones
             // failing or confusing. Fall back to the tallest MP4 available
@@ -1333,7 +1354,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
-    // Chunked Range download (v4.2 root-cause fix): googlevideo returns
+    // Chunked Range download (v4.3 root-cause fix): googlevideo returns
     // 403 to a plain GET; only Range requests deliver bytes (verified:
     // plain=403, Range=206). 4MB chunks, per-chunk retry, and the byte
     // offset carries across fallback URLs so a dead source resumes on
@@ -1560,7 +1581,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.2");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.3");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1597,9 +1618,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.2 · open source", chevron(),
+            "About TubeMitra", "Version 4.3 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.3\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
