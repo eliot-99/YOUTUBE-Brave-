@@ -147,6 +147,7 @@ public class PlaybackService extends Service {
             .setSubText("YouTube Brave")
             .setColor(0xFFE62117)
             .setContentIntent(pi).setOngoing(true)
+            .setDeleteIntent(serviceAction("com.alieno.youtubebrave.STOP", 7))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous",
                        serviceAction("com.alieno.youtubebrave.PREV", 3))
@@ -206,6 +207,10 @@ public class PlaybackService extends Service {
                         case android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS: command("PREV", -1); break;
                     }
                 }
+            } else if (a.equals("com.alieno.youtubebrave.STOP")) {
+                command("PAUSE", -1);
+                try { stopForeground(true); } catch (Exception ignored) {}
+                stopSelf();
             } else if (a.startsWith("com.alieno.youtubebrave.")) {
                 // Notification action buttons arrive here as service intents.
                 String cmd = a.substring("com.alieno.youtubebrave.".length());
@@ -216,6 +221,15 @@ public class PlaybackService extends Service {
             }
         }
         return START_STICKY;
+    }
+
+    // User swiped the app away from recents: music must stop, not keep playing.
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        MainActivity a = MainActivity.instance;
+        if (a != null) a.mediaCommand("PAUSE", -1);
+        try { stopForeground(true); } catch (Exception ignored) {}
+        stopSelf();
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override public void onDestroy() {

@@ -22,7 +22,7 @@ public class FilterEngine {
     public volatile int version = 1;
 
     private static final String BUILTIN =
-      "{\"version\":1,\"hosts\":[\"doubleclick.net\",\"googlesyndication.com\",\"googleadservices.com\"," +
+      "{\"version\":3,\"hosts\":[\"doubleclick.net\",\"googlesyndication.com\",\"googleadservices.com\"," +
       "\"googletagservices.com\",\"googletagmanager.com\",\"adservice.google.com\",\"ads.youtube.com\"," +
       "\"fundingchoicesmessages.google.com\"],\"paths\":[\"/pagead/\",\"/api/stats/ads\",\"/ptracking\"," +
       "\"/get_midroll_info\",\"/youtubei/v1/player/ad_break\"],\"hideSelectors\":[\"ytm-promoted-video-renderer\"," +
@@ -114,8 +114,10 @@ public class FilterEngine {
           "window.addEventListener(ev,function(e){if(window.__ytbKeep||__ytbPlaying())e.stopImmediatePropagation()},true);});" +
           // If an unwanted pause still lands while really hidden, undo it at once.
           "document.addEventListener('pause',function(e){var v=e.target;" +
-          "if(v&&v.tagName==='VIDEO'&&!window.__ytbUserPause&&window.__ytbRealHidden&&window.__ytbRealHidden()&&!v.ended){" +
-          "setTimeout(function(){if(!window.__ytbUserPause&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}},60);}},true);" +
+          "if(v&&v.tagName==='VIDEO'&&!v.ended){" +
+          "if(window.__ytbRealHidden&&window.__ytbRealHidden()){" +
+          "if(!window.__ytbUserPause)setTimeout(function(){if(!window.__ytbUserPause&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}},60);}" +
+          "else{window.__ytbUserPause=true;window.__ytbKeep=false;}}},true);" +
           "document.addEventListener('play',function(e){if(e.target&&e.target.tagName==='VIDEO'){window.__ytbKeep=true;window.__ytbUserPause=false;}},true);" +
           "try{window.__ytbRealPause=HTMLMediaElement.prototype.pause;" +
           "HTMLMediaElement.prototype.pause=function(){" +
@@ -131,15 +133,18 @@ public class FilterEngine {
           "ms.setActionHandler('seekbackward',function(){var v=document.querySelector('video');if(v)v.currentTime-=10});}}catch(e){}" +
           "var s=document.createElement('style');s.textContent='" + join(hide) + "{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(s);" +
+          "try{var __ytbObs=new MutationObserver(function(){try{var sk=document.querySelector('" + join(skip) + "');if(sk)sk.click();var rm2=document.querySelectorAll('" + join(remove) + "');rm2.forEach(function(el){el.remove()});}catch(e){}});__ytbObs.observe(document.documentElement,{childList:true,subtree:true});}catch(e){}" +
           "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{" +
           "var blocked=0;" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
-          "if(player&&player.classList.contains('ad-showing')&&v){v.muted=true;v.playbackRate=16;" +
+          "if(player&&player.classList.contains('ad-showing')&&v){v.muted=true;" +
+          "try{if(isFinite(v.duration)&&v.duration>0&&v.duration<180&&v.currentTime<v.duration-0.3)v.currentTime=v.duration-0.2;}catch(e){}" +
+          "v.playbackRate=16;" +
           "if(!window.__ytbAdCounted){window.__ytbAdCounted=1;blocked++;}}" +
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
           "if(v&&!v.paused&&!v.ended&&!window.__ytbUserPause)window.__ytbKeep=true;" +
-          "if(window.__ytbKeep&&!window.__ytbUserPause&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
+          "if(window.__ytbKeep&&!window.__ytbUserPause&&window.__ytbRealHidden&&window.__ytbRealHidden()&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
           "var rm=document.querySelectorAll('" + join(remove) + "');" +
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
