@@ -186,11 +186,16 @@ public class FilterEngine {
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
           "if(window.AndroidBridge&&v){AndroidBridge.setPlaying(!v.paused&&!v.ended);" +
-          "if(AndroidBridge.setPlayback)AndroidBridge.setPlayback(!v.paused&&!v.ended,Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0,!!v.ended);}" +
-          "try{var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||location.href.match(/youtu.be\\/([A-Za-z0-9_-]{6,})/);" +
-          "if(m&&window.AndroidBridge&&AndroidBridge.setMedia){" +
-          "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
-          "var k=m[1]+'|'+t;if(window.__ytbMediaKey!==k){window.__ytbMediaKey=k;AndroidBridge.setMedia(t||'TubeMitra',m[1]);}}}catch(e){}" +
+          "if(AndroidBridge.setPlayback){var __dur=isFinite(v.duration)&&v.duration>0?Math.round(v.duration*1000):0;" +
+          "if(!__dur){try{var __vd2=window.ytInitialPlayerResponse&&window.ytInitialPlayerResponse.videoDetails;if(__vd2&&__vd2.lengthSeconds)__dur=parseInt(__vd2.lengthSeconds,10)*1000;}catch(e){}}" +
+          "AndroidBridge.setPlayback(!v.paused&&!v.ended,Math.round((v.currentTime||0)*1000),__dur,!!v.ended);}}" +
+          "try{var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||location.href.match(/youtu.be\\/([A-Za-z0-9_-]{6,})/)||location.href.match(/\\/shorts\\/([A-Za-z0-9_-]{6,})/);" +
+          "var __vd=null;try{var __pr2=window.ytInitialPlayerResponse;if(__pr2&&__pr2.videoDetails)__vd=__pr2.videoDetails;}catch(e){}" +
+          "var __vid=m?m[1]:(__vd&&__vd.videoId?__vd.videoId:'');" +
+          "if(__vid&&window.AndroidBridge&&AndroidBridge.setMedia){" +
+          "var t=(__vd&&__vd.title?__vd.title:'')||(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
+          "if(t==='YouTube')t='';" +
+          "var k=__vid+'|'+t;if(window.__ytbMediaKey!==k){if(t)window.__ytbMediaKey=k;AndroidBridge.setMedia(t,__vid);}}}catch(e){}" +
           "}catch(e){}},1000);};window.__ytbStartTick();})();";
         cachedInject = js; return js;
     }

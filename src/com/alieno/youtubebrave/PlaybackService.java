@@ -20,6 +20,8 @@ public class PlaybackService extends Service {
     private PowerManager.WakeLock wake;
     private MediaSession session;
     private String mediaTitle = "TubeMitra";
+    private String mediaVideoId = "";
+    private String artworkUri = "";
     private Bitmap artwork;
     private boolean playing = true;
     private long positionMs = 0;
@@ -43,30 +45,56 @@ public class PlaybackService extends Service {
     public void updateState(final boolean p, final long pos, final long dur) {
         main.post(() -> {
             boolean changed = p != playing;
-            if (dur > 0 && dur != durationMs) { durationMs = dur; updateMetadata(); }
+            boolean metaChanged = false;
+            if (dur > 0 && dur != durationMs) { durationMs = dur; metaChanged = true; }
+            if (metaChanged) updateMetadata();
             setState(p, pos);
-            if (changed) refreshNotification();
+            if (changed || metaChanged) refreshNotification();
         });
     }
 
     public void updateMedia(final String title, final String vid) {
         main.post(() -> {
-            if (title != null && !title.isEmpty()) mediaTitle = title;
-            positionMs = 0;
+            boolean newVideo = vid != null && !vid.isEmpty() && !vid.equals(mediaVideoId);
+            if (newVideo) {
+                mediaVideoId = vid;
+                artwork = null;
+                artworkUri = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
+                positionMs = 0;
+                durationMs = 0;
+            }
+            // Never let a placeholder overwrite a real song title, and never
+            // reset position/duration on a same-video re-assert (self-heal).
+            if (title != null && !title.trim().isEmpty()
+                    && !title.trim().equals("TubeMitra")
+                    && !title.trim().equals("YouTube")) mediaTitle = title.trim();
             if (session != null && !session.isActive()) session.setActive(true);
-            updateMetadata(); setState(playing, 0); refreshNotification(); refreshSummary();
-            if (vid != null && !vid.isEmpty()) new Thread(() -> {
-                try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(
-                        "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg").openConnection();
-                    c.setConnectTimeout(8000); c.setReadTimeout(8000);
-                    Bitmap bmp = BitmapFactory.decodeStream(c.getInputStream());
-                    if (bmp != null) {
-                        artwork = bmp;
-                        main.post(() -> { updateMetadata(); refreshNotification(); });
+            updateMetadata(); setState(playing, positionMs); refreshNotification(); refreshSummary();
+            if ((newVideo || artwork == null) && vid != null && !vid.isEmpty()) {
+                final String want = vid;
+                new Thread(() -> {
+                    // Thumbnail fallback chain: hq -> mq -> default.
+                    for (String size : new String[]{"hqdefault", "mqdefault", "default"}) {
+                        try {
+                            String uri = "https://i.ytimg.com/vi/" + want + "/" + size + ".jpg";
+                            HttpURLConnection c = (HttpURLConnection) new URL(uri).openConnection();
+                            c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                            c.setRequestProperty("User-Agent", "Mozilla/5.0");
+                            if (c.getResponseCode() != 200) continue;
+                            Bitmap bmp = BitmapFactory.decodeStream(c.getInputStream());
+                            if (bmp != null) {
+                                main.post(() -> {
+                                    if (!want.equals(mediaVideoId)) return;
+                                    artwork = bmp; artworkUri = uri;
+                                    updateMetadata(); setState(playing, positionMs);
+                                    refreshNotification();
+                                });
+                                return;
+                            }
+                        } catch (Exception ignored) {}
                     }
-                } catch (Exception ignored) {}
-            }).start();
+                }).start();
+            }
         });
     }
 
@@ -92,6 +120,10 @@ public class PlaybackService extends Service {
         });
         try {
             session.setMediaButtonReceiver(serviceAction("com.alieno.youtubebrave.MEDIA_BUTTON", 6));
+            Intent openApp = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            session.setSessionActivity(PendingIntent.getActivity(this, 11, openApp,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
             // Lock-screen quick controls: declare media-button + transport handling.
             session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
                            | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
@@ -147,7 +179,7 @@ public class PlaybackService extends Service {
         rv.setTextViewText(R.id.summary_ads, ads);
         rv.setTextViewText(R.id.summary_videos, videos);
         rv.setTextViewText(R.id.summary_top, top);
-        rv.setTextViewText(R.id.summary_version, "v4.0");
+        rv.setTextViewText(R.id.summary_version, "v4.7");
         Intent open = new Intent(this, MainActivity.class)
             .putExtra("open_stats", true)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -182,6 +214,7 @@ public class PlaybackService extends Service {
         if (!session.isActive()) session.setActive(true);
         playing = isPlaying;
         positionMs = Math.max(0, posMs);
+        if (durationMs > 0 && positionMs > durationMs) positionMs = durationMs;
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
             | PlaybackState.ACTION_PLAY_PAUSE
             | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
@@ -193,6 +226,7 @@ public class PlaybackService extends Service {
             .setState(isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
                       positionMs, isPlaying ? 1f : 0f,
                       SystemClock.elapsedRealtime())
+            .setBufferedPosition(durationMs > 0 ? durationMs : positionMs)
             .build());
     }
 
@@ -245,6 +279,12 @@ public class PlaybackService extends Service {
             .putString(MediaMetadata.METADATA_KEY_ALBUM, "Background play")
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, "TubeMitra · Background play");
         if (durationMs > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
+        if (!mediaVideoId.isEmpty()) b.putString(MediaMetadata.METADATA_KEY_MEDIA_ID, mediaVideoId);
+        if (!artworkUri.isEmpty()) {
+            b.putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, artworkUri);
+            b.putString(MediaMetadata.METADATA_KEY_ART_URI, artworkUri);
+            b.putString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI, artworkUri);
+        }
         if (artwork != null) {
             b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
             b.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork);

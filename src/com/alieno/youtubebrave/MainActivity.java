@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
                 String streamingJson, String visitorData, int sts) {
             runOnUiThread(() -> fetchDownloadFormats(videoId, title, apiKey, streamingJson, visitorData, sts));
         }
-        private long lastStateSent = 0; private boolean lastPlaying = false;
+        private long lastStateSent = 0; private long lastMediaSent = 0; private boolean lastPlaying = false;
         @JavascriptInterface public void setPlayback(boolean playing, long posMs, long durMs) {
             setPlayback(playing, posMs, durMs, false);
         }
@@ -159,18 +159,35 @@ public class MainActivity extends Activity {
             // IllegalStateException on Android 8+, so state updates silently
             // never reached the service while minimised (stale notification).
             PlaybackService svc = PlaybackService.instance;
-            if (svc != null) svc.updateState(playing, posMs, durMs);
-            else startPlaybackService();
+            if (svc != null) {
+                svc.updateState(playing, posMs, durMs);
+                // Self-heal metadata (title/thumbnail/duration) if an early
+                // update was dropped; same-video re-assert resets nothing.
+                if (now - lastMediaSent > 10000 && !lastVideoId.isEmpty()) {
+                    lastMediaSent = now;
+                    svc.updateMedia(lastTitle, lastVideoId);
+                }
+            } else startPlaybackService();
         }
         @JavascriptInterface public void setMedia(final String title, final String videoId) {
-            if (title == null || videoId == null || videoId.isEmpty()) return;
-            if (videoId.equals(lastVideoId) && title.equals(lastTitle)) return;
+            if (videoId == null || videoId.isEmpty()) return;
+            String t = title == null ? "" : title.trim();
             boolean newVideo = !videoId.equals(lastVideoId);
-            lastVideoId = videoId; lastTitle = title;
-            if (newVideo && stats != null) { stats.addVideo(); stats.noteSongPlay(title); }
+            if (newVideo) { lastVideoId = videoId; if (!t.isEmpty()) lastTitle = t; }
+            else if (!t.isEmpty() && !t.equals("TubeMitra")) lastTitle = t;
+            if (newVideo && stats != null) { stats.addVideo(); stats.noteSongPlay(lastTitle); }
             PlaybackService svc = PlaybackService.instance;
-            if (svc != null) svc.updateMedia(title, videoId);
-            else startPlaybackService();
+            if (svc != null) svc.updateMedia(lastTitle, videoId);
+            else {
+                // Service still starting: queue delivery instead of dropping
+                // title/thumbnail forever behind the dedupe above.
+                startPlaybackService();
+                final String ft = lastTitle;
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    PlaybackService s2 = PlaybackService.instance;
+                    if (s2 != null) s2.updateMedia(ft, videoId);
+                }, 600);
+            }
         }
     }
     static volatile MainActivity instance;
@@ -507,7 +524,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.6");
+        ver.setText("v4.7");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -810,7 +827,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.6");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.7");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -1612,7 +1629,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.6");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.7");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1649,9 +1666,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.6 · open source", chevron(),
+            "About TubeMitra", "Version 4.7 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.6\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.7\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
