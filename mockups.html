@@ -1,0 +1,171 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>YouTube Brave phone mockups</title>
+<style>
+@font-face{font-family:Archivo;src:url(website/assets/fonts/archivo-variable-latin.woff2) format("woff2");font-weight:100 900}
+@font-face{font-family:Inter;src:url(website/assets/fonts/inter-variable-latin.woff2) format("woff2");font-weight:100 900}
+*{margin:0;padding:0;box-sizing:border-box;font-family:Inter,system-ui,sans-serif}
+body{background:#0b0b0d;display:flex;align-items:center;justify-content:center;min-height:100vh}
+.phone{width:360px;height:740px;background:#0f0f0f;border:3px solid #2c2c30;border-radius:44px;overflow:hidden;position:relative;color:#fff;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:96px;height:24px;background:#000;border-radius:99px;z-index:30}
+.status{display:flex;justify-content:space-between;padding:12px 24px 4px;font-size:12.5px;font-weight:600;position:relative;z-index:20}
+.status .r{display:flex;gap:6px;align-items:center}
+.batt{width:22px;height:11px;border:1.5px solid #fff;border-radius:3px;position:relative}.batt i{position:absolute;inset:1.5px;right:5px;background:#fff;border-radius:1px}
+.screen{display:none;height:100%;flex-direction:column}.screen>*{flex:0 0 auto}.screen.on{display:flex}
+.logo{display:inline-flex;align-items:center;gap:8px;font-family:Archivo;font-weight:800;font-size:19px;letter-spacing:-.02em}
+.logo b{color:#ff2e3e;font-weight:800}
+.mark{width:34px;height:34px;background:#ff0033;border-radius:10px;display:grid;place-items:center;flex:0 0 auto}
+.mark svg{width:17px;height:17px;fill:#fff;margin-left:2px}
+.mark.big{width:104px;height:104px;border-radius:28px}.mark.big svg{width:52px;height:52px}
+/* splash */
+.splash{align-items:center;justify-content:center;gap:22px;background:#000;text-align:center}
+.splash h1{font-family:Archivo;font-size:34px;font-weight:850;letter-spacing:-.02em}.splash h1 b{color:#ff2e3e}
+.splash p{color:#a8a8ad;font-size:14px}
+.load{width:150px;height:4px;background:#26262a;border-radius:99px;overflow:hidden;margin-top:14px}.load i{display:block;height:100%;width:68%;background:#ff0033;border-radius:99px}
+.splash .foot{position:absolute;bottom:44px;color:#6d6d73;font-size:12px}
+/* home / player shared */
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px}
+.topbar .acts{display:flex;gap:18px;color:#fff}
+.ic{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round}
+.chips{display:flex;gap:8px;padding:6px 16px 14px;overflow:hidden}
+.chip{background:#272727;color:#fff;font-size:13px;font-weight:600;padding:7px 13px;border-radius:9px;white-space:nowrap}
+.chip.on{background:#fff;color:#0f0f0f}
+.feed{padding:0 0 8px;display:flex;flex-direction:column;gap:16px}
+.vid .thumb{height:148px;position:relative}
+.dur{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.8);font-size:12px;font-weight:600;padding:2px 6px;border-radius:5px}
+.thumb .ttl{position:absolute;left:16px;bottom:14px;font-family:Archivo;font-weight:850;font-size:25px;line-height:1.05;letter-spacing:-.01em;text-shadow:0 2px 10px rgba(0,0,0,.45);max-width:75%}
+.thumb .tag{position:absolute;left:16px;top:14px;background:#ff0033;font-size:11px;font-weight:800;letter-spacing:.08em;padding:4px 8px;border-radius:5px}
+.meta{display:flex;gap:12px;padding:12px 16px 0}
+.av{width:38px;height:38px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-weight:800;font-size:15px}
+.meta h3{font-size:15.5px;font-weight:600;line-height:1.35}
+.meta p{color:#aaa;font-size:13px;margin-top:3px}
+.blocked{margin:2px 16px 0;background:#14251a;border:1px solid #1f4d2e;color:#7ee2a0;border-radius:12px;padding:11px 14px;font-size:13px;font-weight:600;display:flex;gap:9px;align-items:center}
+.blocked svg{width:19px;height:19px;stroke:#7ee2a0;fill:none;stroke-width:2;flex:0 0 auto}
+.bottomnav{margin-top:auto;display:flex;justify-content:space-around;padding:12px 8px 22px;border-top:1px solid #222;font-size:10.5px;color:#ddd;text-align:center}
+.bottomnav div{display:flex;flex-direction:column;align-items:center;gap:4px}
+.plus{width:36px;height:26px;border:2px solid #fff;border-radius:8px;display:grid;place-items:center;font-size:17px;line-height:1}
+/* player */
+.stage{height:203px;position:relative;background:linear-gradient(135deg,#1d2b53,#7a1e3f 55%,#e8542f)}
+.stage .scene{position:absolute;inset:0;display:grid;place-items:center}
+.pausebtn{width:58px;height:58px;border-radius:50%;background:rgba(0,0,0,.55);display:grid;place-items:center}
+.pausebtn svg{width:24px;height:24px;fill:#fff}
+.stage .time{position:absolute;left:14px;bottom:14px;font-size:12.5px;font-weight:600;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+.stage .fs{position:absolute;right:14px;bottom:12px}
+.prog{height:3.5px;background:rgba(255,255,255,.32);position:relative}.prog i{position:absolute;left:0;top:0;bottom:0;width:38%;background:#ff0033}.prog b{position:absolute;left:38%;top:50%;transform:translate(-50%,-50%);width:12px;height:12px;border-radius:50%;background:#ff0033}
+.pbody{padding:16px}
+.pbody h2{font-size:18px;line-height:1.35;font-weight:700}
+.pbody .sub{color:#aaa;font-size:13px;margin-top:6px}
+.chan{display:flex;align-items:center;gap:11px;margin-top:16px}
+.chan .nm{font-weight:700;font-size:14.5px}.chan .sc{color:#aaa;font-size:12px}
+.subbtn{margin-left:auto;background:#fff;color:#0f0f0f;font-weight:700;font-size:13.5px;padding:9px 16px;border-radius:99px}
+.actions{display:flex;gap:9px;margin-top:18px;overflow:hidden}
+.act{background:#272727;border-radius:99px;padding:9px 15px;font-size:13px;font-weight:600;white-space:nowrap}
+.adchip{margin-top:18px;background:#14251a;border:1px solid #1f4d2e;color:#7ee2a0;border-radius:12px;padding:12px 14px;font-size:13.5px;font-weight:600;display:flex;gap:9px;align-items:center}
+.adchip svg{width:19px;height:19px;stroke:#7ee2a0;fill:none;stroke-width:2;flex:0 0 auto}
+.upnext{margin-top:20px;font-weight:800;font-family:Archivo;font-size:16px}
+.mini{display:flex;gap:12px;margin-top:14px}.mini .th{width:132px;height:74px;border-radius:10px;flex:0 0 auto;position:relative}
+.mini h4{font-size:13.5px;line-height:1.35;font-weight:600}.mini p{color:#aaa;font-size:12px;margin-top:4px}
+/* notification + pip wallpaper */
+.wall{background:linear-gradient(160deg,#141824,#2a1530 55%,#571f2b)}
+.lockclock{text-align:center;margin-top:64px}
+.lockclock .t{font-family:Archivo;font-size:64px;font-weight:800;letter-spacing:-.02em;line-height:1}
+.lockclock .d{color:#d8d8de;font-size:15px;margin-top:8px;font-weight:600}
+.notif{margin:34px 14px 0;background:rgba(28,28,32,.92);border:1px solid rgba(255,255,255,.14);border-radius:24px;padding:16px}
+.notif .hd{display:flex;align-items:center;gap:8px;color:#c9c9cf;font-size:12px;font-weight:600}
+.notif .hd .mark{width:20px;height:20px;border-radius:6px}.notif .hd .mark svg{width:10px;height:10px}
+.notif h3{font-size:15.5px;margin-top:12px;line-height:1.35}
+.notif p{color:#aaa;font-size:13px;margin-top:3px}
+.nprog{height:3px;background:#3a3a40;border-radius:99px;margin-top:14px;position:relative}.nprog i{position:absolute;left:0;top:0;bottom:0;width:38%;background:#ff0033;border-radius:99px}
+.nctrl{display:flex;justify-content:center;align-items:center;gap:34px;margin-top:16px}
+.nctrl svg{width:26px;height:26px;fill:#fff}
+.nctrl .main{width:54px;height:54px;border-radius:50%;background:#fff;display:grid;place-items:center}.nctrl .main svg{fill:#111;width:24px;height:24px}
+.bgchip{margin:16px auto 0;width:fit-content;background:rgba(20,37,26,.95);border:1px solid #1f4d2e;color:#7ee2a0;border-radius:99px;padding:8px 15px;font-size:12.5px;font-weight:700}
+.apps{display:grid;grid-template-columns:repeat(4,1fr);gap:22px 10px;padding:56px 26px 0;text-align:center;font-size:11px;color:#eee}
+.appic{width:54px;height:54px;border-radius:15px;margin:0 auto 6px;display:grid;place-items:center;font-family:Archivo;font-weight:850;font-size:20px;color:#fff}
+.pip{position:absolute;right:16px;bottom:118px;width:196px;border-radius:16px;overflow:hidden;border:1px solid rgba(255,255,255,.35);box-shadow:0 18px 40px rgba(0,0,0,.5)}
+.pip .pv{height:110px;background:linear-gradient(135deg,#1d2b53,#7a1e3f 55%,#e8542f);position:relative;display:grid;place-items:center}
+.pip .pv svg{width:30px;height:30px;fill:#fff}
+.pip .pb{background:#161618;padding:9px 12px;font-size:11.5px;font-weight:600;line-height:1.3}
+.dock{position:absolute;left:16px;right:16px;bottom:24px;background:rgba(255,255,255,.14);border-radius:26px;padding:12px;display:flex;justify-content:space-around}
+.dock .appic{margin:0}
+</style></head><body>
+<div class="phone"><div class="notch"></div>
+
+<!-- SPLASH -->
+<section class="screen splash" data-s="splash">
+  <div class="mark big"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></div>
+  <div><h1>YouTube <b>Brave</b></h1><p style="margin-top:8px">Sudhu YouTube. Ads chara.</p></div>
+  <div class="load"><i></i></div>
+  <div class="foot">Unofficial app &middot; not affiliated with YouTube or Brave</div>
+</section>
+
+<!-- HOME -->
+<section class="screen" data-s="home">
+  <div class="status"><span>9:41</span><span class="r"><span>5G</span><span class="batt"><i></i></span></span></div>
+  <div class="topbar"><span class="logo"><span class="mark"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></span>YouTube <b>Brave</b></span>
+    <span class="acts"><svg class="ic" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6l-5 4H4zM15 9a4 4 0 0 1 0 6"/></svg><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span></div>
+  <div class="chips"><span class="chip on">All</span><span class="chip">Music</span><span class="chip">Tech</span><span class="chip">Travel</span><span class="chip">Live</span></div>
+  <div class="feed">
+    <div class="vid"><div class="thumb" style="background:linear-gradient(135deg,#123a5c,#0e7c6b 60%,#8fd14f)"><span class="tag">TRAVEL</span><span class="ttl">Kolkata to<br>Darjeeling</span><span class="dur">12:48</span></div>
+      <div class="meta"><span class="av" style="background:#0e7c6b">T</span><div><h3>Kolkata to Darjeeling by train — full journey, no cuts</h3><p>Trip Diary &middot; 2.1L views &middot; 3 days ago</p></div></div></div>
+    <div class="blocked"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.2 8.4-7 10-3.8-1.6-7-5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>3 ads blocked on this page &middot; filters updated today</div>
+    <div class="vid"><div class="thumb" style="background:linear-gradient(135deg,#2b1055,#7597de)"><span class="tag">TECH</span><span class="ttl">Budget phone<br>camera test</span><span class="dur">8:21</span></div>
+      <div class="meta"><span class="av" style="background:#5b4bc4">G</span><div><h3>Under &#8377;15,000 — which camera actually wins?</h3><p>Gadget Adda &middot; 84K views &middot; 1 day ago</p></div></div></div>
+  </div>
+  <div class="bottomnav"><div><svg class="ic" viewBox="0 0 24 24"><path d="m4 11 8-7 8 7v9h-6v-6H10v6H4z"/></svg>Home</div><div><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="m10 10 5 2.5-5 2.5z"/></svg>Shorts</div><div><span class="plus">+</span></div><div><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M7 3h10M5 5h14"/></svg>Subs</div><div><span class="av" style="width:26px;height:26px;font-size:12px;background:#c93a12">S</span>You</div></div>
+</section>
+
+<!-- PLAYER -->
+<section class="screen" data-s="player">
+  <div class="status"><span>9:41</span><span class="r"><span>5G</span><span class="batt"><i></i></span></span></div>
+  <div class="stage"><div class="scene"><span class="pausebtn"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></span></div>
+    <span class="time">4:52 / 12:48</span><span class="fs"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></span></div>
+  <div class="prog"><i></i><b></b></div>
+  <div class="pbody">
+    <h2>Kolkata to Darjeeling by train — full journey, no cuts</h2>
+    <p class="sub">2.1L views &middot; 3 days ago &middot; #travel #darjeeling</p>
+    <div class="chan"><span class="av" style="background:#0e7c6b">T</span><div><div class="nm">Trip Diary</div><div class="sc">4.8L subscribers</div></div><span class="subbtn">Subscribe</span></div>
+    <div class="actions"><span class="act">Like &middot; 18K</span><span class="act">Share</span><span class="act">Save</span><span class="act">Clip</span></div>
+    <div class="adchip"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 5-3.2 8.4-7 10-3.8-1.6-7-5-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>Pre-roll ad blocked &middot; playing straight away</div>
+    <div class="upnext">Up next</div>
+    <div class="mini"><div class="th" style="background:linear-gradient(135deg,#7a3b12,#e8a020)"><span class="dur">6:05</span></div><div><h4>Darjeeling toy train — window seat view</h4><p>Trip Diary &middot; 96K views</p></div></div>
+    <div class="mini"><div class="th" style="background:linear-gradient(135deg,#123a5c,#3aa7c9)"><span class="dur">10:32</span></div><div><h4>Siliguri to Gangtok road trip in monsoon</h4><p>Hill Roads &middot; 1.4L views</p></div></div>
+  </div>
+</section>
+
+<!-- BACKGROUND NOTIFICATION -->
+<section class="screen wall" data-s="background">
+  <div class="status"><span>9:41</span><span class="r"><span>5G</span><span class="batt"><i></i></span></span></div>
+  <div class="lockclock"><div class="t">9:41</div><div class="d">Sunday, 13 December</div></div>
+  <div class="notif">
+    <div class="hd"><span class="mark"><svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg></span>YOUTUBE BRAVE &middot; NOW PLAYING</div>
+    <h3>Kolkata to Darjeeling by train — full journey, no cuts</h3>
+    <p>Trip Diary &middot; playing in background</p>
+    <div class="nprog"><i></i></div>
+    <div class="nctrl">
+      <svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM19 5v14L9.5 12z"/></svg>
+      <span class="main"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></span>
+      <svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM5 5v14l9.5-7z"/></svg>
+    </div>
+  </div>
+  <div class="bgchip">Screen off &middot; audio keeps playing</div>
+</section>
+
+<!-- PiP -->
+<section class="screen wall" data-s="pip">
+  <div class="status"><span>9:41</span><span class="r"><span>5G</span><span class="batt"><i></i></span></span></div>
+  <div class="apps">
+    <div><div class="appic" style="background:#25d366">W</div>WhatsApp</div>
+    <div><div class="appic" style="background:#ff0033">&#9654;</div>YouTube Brave</div>
+    <div><div class="appic" style="background:#4285f4">G</div>Chrome</div>
+    <div><div class="appic" style="background:#e1306c">I</div>Instagram</div>
+    <div><div class="appic" style="background:#f4b400">M</div>Maps</div>
+    <div><div class="appic" style="background:#5b4bc4">P</div>Photos</div>
+    <div><div class="appic" style="background:#0e7c6b">N</div>Notes</div>
+    <div><div class="appic" style="background:#333">S</div>Settings</div>
+  </div>
+  <div class="pip"><div class="pv"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></div>
+    <div class="pb">Kolkata to Darjeeling by train<br><span style="color:#aaa;font-weight:500">Picture-in-picture &middot; tap to return</span></div></div>
+  <div class="dock"><div class="appic" style="background:#34a853">P</div><div class="appic" style="background:#4285f4">M</div><div class="appic" style="background:#ff0033">&#9654;</div><div class="appic" style="background:#5f6368">C</div></div>
+</section>
+</div>
+<script>var s=new URLSearchParams(location.search).get('s')||'home';document.querySelector('[data-s="'+s+'"]').classList.add('on');</script>
+</body></html>

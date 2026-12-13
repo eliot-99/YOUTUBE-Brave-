@@ -145,6 +145,7 @@ public class PlaybackService extends Service {
             .setContentText(playing ? "Playing in the background" : "Paused")
             .setSmallIcon(R.drawable.ic_notification)
             .setSubText("YouTube Brave")
+            .setColor(0xFFE62117)
             .setContentIntent(pi).setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous",

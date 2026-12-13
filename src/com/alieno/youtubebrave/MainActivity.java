@@ -56,12 +56,12 @@ public class MainActivity extends Activity {
             // Native watchdog: JS timers can be throttled/frozen in background,
             // the main looper cannot (foreground service keeps the process).
             if (shouldPlay && !userPaused && (backgrounded || inPip) && web != null) {
-                web.onResume(); web.resumeTimers();
+                keepWebVisible();
                 js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
             }
-            watchdog.postDelayed(this, 1500);
+            watchdog.postDelayed(this, 800);
         }
     };
     private FilterEngine filters;
@@ -78,7 +78,7 @@ public class MainActivity extends Activity {
     public class Bridge {
         @JavascriptInterface public void setPlaying(boolean p) {
             videoPlaying = p;
-            if (p) { shouldPlay = true; userPaused = false; }
+            if (p) { shouldPlay = true; userPaused = false; runOnUiThread(() -> updatePipParams()); }
             else if (!backgrounded && !inPip) shouldPlay = false;
         }
         @JavascriptInterface public void addAdsBlocked(int n) { if (stats != null) stats.addAdsBlocked(n); }
@@ -252,7 +252,7 @@ public class MainActivity extends Activity {
         }
         if (b != null) web.restoreState(b); else web.loadUrl(start);
         startPlaybackService();
-        watchdog.postDelayed(watchdogTick, 1500);
+        watchdog.postDelayed(watchdogTick, 800); updatePipParams();
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -361,7 +361,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.1");
+        ver.setText("v2.2");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -444,6 +444,8 @@ public class MainActivity extends Activity {
                 .putBoolean("auto_pip", autoPip).apply();
         } catch (Exception ignored) {}
         stylePipButton();
+        updatePipParams();
+        if (autoPip && !pipAllowed()) openPipSettings();
         Toast.makeText(this, autoPip
             ? "Auto PiP ON — minimise korlei video popup hobe"
             : "Auto PiP OFF — minimise korle background audio cholbe",
@@ -451,6 +453,18 @@ public class MainActivity extends Activity {
     }
 
     boolean isAutoPip() { return autoPip; }
+
+    private void openPipSettings() {
+        try {
+            Intent i = new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS",
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+            Toast.makeText(this, "Allow picture-in-picture for YouTube Brave", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Settings > Apps > YouTube Brave > Picture-in-picture: Allow",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
 
     // Lock screen / notification controls land here directly (no broadcast hop).
     void mediaCommand(final String cmd, final long posMs) {
@@ -508,6 +522,47 @@ public class MainActivity extends Activity {
         });
     }
 
+    // Chromium pauses media when the WebView window goes hidden. Telling the
+    // WebView it is still visible (plus onResume/resumeTimers) is what keeps
+    // background audio alive on real phones; JS visibility spoofing alone
+    // was not enough (v2.1 real-phone fail).
+    private void keepWebVisible() {
+        if (web == null) return;
+        try { web.dispatchWindowVisibilityChanged(View.VISIBLE); } catch (Exception ignored) {}
+        try { web.onResume(); web.resumeTimers(); } catch (Exception ignored) {}
+    }
+
+    private boolean pipAllowed() {
+        try {
+            AppOpsManager ops = (AppOpsManager) getSystemService(APP_OPS_SERVICE);
+            int mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_PICTURE_IN_PICTURE,
+                    android.os.Process.myUid(), getPackageName());
+            return mode == AppOpsManager.MODE_ALLOWED;
+        } catch (Exception e) { return true; }
+    }
+
+    // Android 12+ auto-enter PiP only works if params (with auto-enter ON)
+    // are set BEFORE the user leaves. v2.1 set them inside enterPip(), i.e.
+    // too late, and used the whole tall WebView as source rect, which made
+    // enterPictureInPictureMode fail silently on the real phone.
+    private void updatePipParams() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(16, 9));
+            if (Build.VERSION.SDK_INT >= 31)
+                b.setAutoEnterEnabled(autoPip && (videoPlaying || shouldPlay) && !userPaused);
+            if (web != null && web.getWidth() > 0) {
+                Rect r = new Rect();
+                web.getGlobalVisibleRect(r);
+                int h = r.width() * 9 / 16;
+                if (h > 0 && h < r.height()) r.bottom = r.top + h;
+                if (!r.isEmpty()) b.setSourceRectHint(r);
+            }
+            setPictureInPictureParams(b.build());
+        } catch (Exception ignored) {}
+    }
+
     private boolean enterPip() { return enterPip(false); }
 
     private boolean enterPip(boolean auto) {
@@ -517,14 +572,14 @@ public class MainActivity extends Activity {
         }
         if (Build.VERSION.SDK_INT >= 26) {
             try {
+                if (!pipAllowed()) {
+                    if (!auto) openPipSettings();
+                    return false;
+                }
+                updatePipParams();
                 PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
                     .setAspectRatio(new Rational(16, 9));
                 if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(autoPip);
-                if (web != null) {
-                    Rect r = new Rect();
-                    web.getGlobalVisibleRect(r);
-                    if (!r.isEmpty()) b.setSourceRectHint(r);
-                }
                 return enterPictureInPictureMode(b.build());
             } catch (Exception e) {
                 if (!auto) Toast.makeText(this, "Play a video first, then tap PiP", Toast.LENGTH_SHORT).show();
@@ -572,14 +627,14 @@ public class MainActivity extends Activity {
 
     // Background keep-alive: YouTube visibility dekhlei pause kore, tai pause() patch + watchdog
     private void enableKeepPlaying() {
-        if (!shouldPlay && !videoPlaying) return;
+        if (!shouldPlay && !videoPlaying && lastVideoId.isEmpty()) return;
         shouldPlay = true; userPaused = false;
         requestAudioFocus();
         startPlaybackService();
         if (filters != null) js(filters.injectJs());
         js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
            "var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play();");
-        if (web != null) { web.onResume(); web.resumeTimers(); }
+        keepWebVisible();
     }
 
     // ---- Settings: premium dark sheet in the app's own design language ----
@@ -697,7 +752,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.1");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.2");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -715,7 +770,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.1");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.2");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -750,7 +805,7 @@ public class MainActivity extends Activity {
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
             "About YouTube Brave", "Version 2.1 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v2.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v2.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -952,13 +1007,13 @@ public class MainActivity extends Activity {
         // Pause howar agei keep-alive bosao, nahole YouTube agei pause kore dey
         enableKeepPlaying();
         super.onPause();
-        if (web != null) { web.onResume(); web.resumeTimers(); }
+        keepWebVisible(); updatePipParams();
     }
     @Override protected void onStop() {
         backgrounded = true;
         enableKeepPlaying();
         super.onStop();
-        if (web != null) { web.onResume(); web.resumeTimers(); }
+        keepWebVisible();
     }
     @Override protected void onResume() {
         super.onResume();
