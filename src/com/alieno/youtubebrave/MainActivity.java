@@ -476,7 +476,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.3");
+        ver.setText("v4.4");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -779,7 +779,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.3");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.4");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -875,7 +875,7 @@ public class MainActivity extends Activity {
             conn.setRequestProperty("X-YouTube-Client-Name", client[3]);
             conn.setRequestProperty("X-YouTube-Client-Version", client[1]);
             conn.setRequestProperty("Origin", "https://www.youtube.com");
-            // yt-dlp smoke test (v4.3): without the visitor-id header the
+            // yt-dlp smoke test (v4.4): without the visitor-id header the
             // player API answers LOGIN_REQUIRED and returns no formats;
             // with it, VISIONOS returns unciphered adaptive URLs that
             // download with plain GET (200) and Range (206).
@@ -995,7 +995,7 @@ public class MainActivity extends Activity {
                 ? b.height - a.height
                 : (a.kind.equals("muxed") ? -1 : 1) - (b.kind.equals("muxed") ? -1 : 1));
             Collections.sort(audios, (a, b) -> Long.compare(b.bitrate, a.bitrate));
-            // Fewer, working options only (v4.3): curated MP4 ladder
+            // Fewer, working options only (v4.4): curated MP4 ladder
             // 1080/720/480/360 (muxed preferred at same height) + best M4A
             // audio. WebM/video-only/4K rows dropped - they were the ones
             // failing or confusing. Fall back to the tallest MP4 available
@@ -1354,7 +1354,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
-    // Chunked Range download (v4.3 root-cause fix): googlevideo returns
+    // Chunked Range download (v4.4 root-cause fix): googlevideo returns
     // 403 to a plain GET; only Range requests deliver bytes (verified:
     // plain=403, Range=206). 4MB chunks, per-chunk retry, and the byte
     // offset carries across fallback URLs so a dead source resumes on
@@ -1581,7 +1581,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.3");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.4");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1618,9 +1618,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.3 · open source", chevron(),
+            "About TubeMitra", "Version 4.4 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.3\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.4\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

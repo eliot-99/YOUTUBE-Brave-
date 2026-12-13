@@ -23,6 +23,6 @@ if [ ! -f build/debug.keystore ]; then
     -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
     -dname "CN=Alieno,O=Alieno,C=IN" >/dev/null 2>&1
 fi
-"$BT/apksigner" sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android \
+"$BT/apksigner" sign --min-sdk-version 21 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android \
   --out dist/YouTube-Brave.apk build/app-aligned.apk
 "$BT/apksigner" verify dist/YouTube-Brave.apk && ls -lh dist/YouTube-Brave.apk
