@@ -55,13 +55,15 @@ public class MainActivity extends Activity {
         @Override public void run() {
             // Native watchdog: JS timers can be throttled/frozen in background,
             // the main looper cannot (foreground service keeps the process).
-            if (shouldPlay && !userPaused && (backgrounded || inPip) && web != null) {
+            // PiP window is VISIBLE: keep-alive churn there only stutters video.
+            // Only fight Chromium's hidden-window pause when truly backgrounded.
+            if (shouldPlay && !userPaused && backgrounded && !inPip && web != null) {
                 keepWebVisible();
-                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                if (!videoPlaying) js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
             }
-            watchdog.postDelayed(this, 800);
+            watchdog.postDelayed(this, 2000);
         }
     };
     private FilterEngine filters;
@@ -152,6 +154,9 @@ public class MainActivity extends Activity {
         progress.getProgressDrawable().setColorFilter(0xFFE62117, android.graphics.PorterDuff.Mode.SRC_IN);
         column.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
         web = new WebView(this);
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        try { web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); } catch (Exception ignored) {}
+        try { ws0(web); } catch (Exception ignored) {}
         column.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
@@ -252,9 +257,10 @@ public class MainActivity extends Activity {
         }
         if (b != null) web.restoreState(b); else web.loadUrl(start);
         startPlaybackService();
-        watchdog.postDelayed(watchdogTick, 800); updatePipParams();
+        watchdog.postDelayed(watchdogTick, 2000); updatePipParams();
     }
 
+    private void ws0(WebView w) { w.getSettings().setOffscreenPreRaster(true); }
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private GradientDrawable rounded(int color, int radiusDp) {
@@ -361,7 +367,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.2");
+        ver.setText("v2.3");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -600,14 +606,14 @@ public class MainActivity extends Activity {
     }
 
     private static final String PIP_ON_JS =
-        "(function(){var s=document.getElementById('ytb-pip');if(!s){s=document.createElement('style');s.id='ytb-pip';" +
+        "(function(){window.__ytbPip=1;var s=document.getElementById('ytb-pip');if(!s){s=document.createElement('style');s.id='ytb-pip';" +
         "s.textContent='html,body{background:#000!important;overflow:hidden!important}" +
-        "ytm-mobile-topbar-renderer,ytm-header,header,#header,.mobile-topbar-header{display:none!important}" +
+        "body>*{visibility:hidden!important}.html5-video-player,ytm-player,#player,.player-container,video{visibility:visible!important}" +
         ".html5-video-player,ytm-player,#player,.player-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important}" +
-        "video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:100000!important}';" +
+        "video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:100000!important;transform:translateZ(0);will-change:transform}';" +
         "(document.head||document.documentElement).appendChild(s);}})();";
     private static final String PIP_OFF_JS =
-        "(function(){var s=document.getElementById('ytb-pip');if(s)s.remove();})();";
+        "(function(){window.__ytbPip=0;var s=document.getElementById('ytb-pip');if(s)s.remove();})();";
 
     private void requestAudioFocus() {
         try {
@@ -752,7 +758,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.2");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.3");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -770,7 +776,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.2");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.3");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -805,7 +811,7 @@ public class MainActivity extends Activity {
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
             "About YouTube Brave", "Version 2.1 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v2.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v2.3\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

@@ -140,7 +140,7 @@ public class FilterEngine {
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
           "if(v&&!v.paused&&!v.ended&&!window.__ytbUserPause)window.__ytbKeep=true;" +
           "if(window.__ytbKeep&&!window.__ytbUserPause&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
-          "var rm=document.querySelectorAll('" + join(remove) + "');" +
+          "var rm=window.__ytbPip?[]:document.querySelectorAll('" + join(remove) + "');" +
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
           "if(window.AndroidBridge&&v){AndroidBridge.setPlaying(!v.paused&&!v.ended);" +
@@ -149,6 +149,6 @@ public class FilterEngine {
           "if(m&&window.AndroidBridge&&AndroidBridge.setMedia){" +
           "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
           "var k=m[1]+'|'+t;if(window.__ytbMediaKey!==k){window.__ytbMediaKey=k;AndroidBridge.setMedia(t||'YouTube Brave',m[1]);}}}catch(e){}" +
-          "}catch(e){}},400);})();";
+          "}catch(e){}},1000);})();";
     }
 }
