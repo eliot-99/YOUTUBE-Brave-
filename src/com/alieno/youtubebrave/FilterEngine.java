@@ -8,8 +8,11 @@ import java.util.concurrent.*;
 
 /** Remote-updatable ad-block rules. Built-in fallback + cached remote filters.json from GitHub. */
 public class FilterEngine {
-    public static final String FILTER_URL =
-        "https://raw.githubusercontent.com/Alieno-99/youtube-brave-app/main/filters/filters.json";
+    // Pages mirror first: GitHub account suspension must not freeze ad-block updates.
+    public static final String[] FILTER_URLS = {
+        "https://youtube-brave-app.pages.dev/filters/filters.json",
+        "https://raw.githubusercontent.com/Alieno-99/youtube-brave-app/main/filters/filters.json"
+    };
     private static final String PREFS = "filters";
     private volatile List<String> hosts = new CopyOnWriteArrayList<>();
     private volatile List<String> paths = new CopyOnWriteArrayList<>();
@@ -67,18 +70,23 @@ public class FilterEngine {
     }
     public void refresh(final Context ctx) {
         new Thread(() -> {
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(FILTER_URL).openConnection();
-                c.setConnectTimeout(8000); c.setReadTimeout(8000);
-                c.setRequestProperty("Cache-Control", "no-cache");
-                if (c.getResponseCode() != 200) return;
-                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                StringBuilder sb = new StringBuilder(); String line;
-                while ((line = r.readLine()) != null) sb.append(line);
-                String json = sb.toString();
-                if (apply(json)) ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .edit().putString("json", json).putLong("fetched", System.currentTimeMillis()).apply();
-            } catch (Exception ignored) {}
+            for (String url : FILTER_URLS) {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                    c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                    c.setRequestProperty("Cache-Control", "no-cache");
+                    if (c.getResponseCode() != 200) continue;
+                    BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                    StringBuilder sb = new StringBuilder(); String line;
+                    while ((line = r.readLine()) != null) sb.append(line);
+                    String json = sb.toString();
+                    if (apply(json)) {
+                        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                            .edit().putString("json", json).putLong("fetched", System.currentTimeMillis()).apply();
+                        return;
+                    }
+                } catch (Exception ignored) {}
+            }
         }).start();
     }
     public boolean isAd(String host, String url) {
@@ -92,19 +100,44 @@ public class FilterEngine {
         return sb.toString();
     }
     public String injectJs() {
-        return "(function(){if(window.__ytb)return;window.__ytb=1;" +
-          "try{Object.defineProperty(document,'hidden',{get:function(){return false}});" +
-          "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'}});" +
-          "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation()},true);}catch(e){}" +
+        return "(function(){try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});" +
+          "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});" +
+          "document.hasFocus=function(){return true};}catch(e){}" +
+          "if(window.__ytb)return;window.__ytb=1;window.__ytbKeep=false;window.__ytbUserPause=false;" +
+          "['visibilitychange','pagehide','blur'].forEach(function(ev){" +
+          "document.addEventListener(ev,function(e){if(window.__ytbKeep)e.stopImmediatePropagation()},true);" +
+          "window.addEventListener(ev,function(e){if(window.__ytbKeep)e.stopImmediatePropagation()},true);});" +
+          "try{window.__ytbRealPause=HTMLMediaElement.prototype.pause;" +
+          "HTMLMediaElement.prototype.pause=function(){" +
+          "if(window.__ytbKeep&&!window.__ytbUserPause&&this.tagName==='VIDEO')return;" +
+          "return window.__ytbRealPause.apply(this,arguments)};}catch(e){}" +
+          "try{if(navigator.mediaSession){var ms=navigator.mediaSession;" +
+          "ms.setActionHandler('play',function(){window.__ytbUserPause=false;window.__ytbKeep=true;var v=document.querySelector('video');if(v)v.play()});" +
+          "ms.setActionHandler('pause',function(){window.__ytbUserPause=true;window.__ytbKeep=false;var v=document.querySelector('video');if(v&&window.__ytbRealPause)window.__ytbRealPause.call(v)});" +
+          "ms.setActionHandler('nexttrack',function(){var b=document.querySelector('.ytp-next-button');if(b)b.click()});" +
+          "ms.setActionHandler('previoustrack',function(){var b=document.querySelector('.ytp-prev-button');if(b)b.click();else history.back()});" +
+          "ms.setActionHandler('seekto',function(d){var v=document.querySelector('video');if(v&&d.seekTime!=null)v.currentTime=d.seekTime});" +
+          "ms.setActionHandler('seekforward',function(){var v=document.querySelector('video');if(v)v.currentTime+=10});" +
+          "ms.setActionHandler('seekbackward',function(){var v=document.querySelector('video');if(v)v.currentTime-=10});}}catch(e){}" +
           "var s=document.createElement('style');s.textContent='" + join(hide) + "{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(s);" +
           "setInterval(function(){try{" +
-          "var skip=document.querySelector('" + join(skip) + "');if(skip)skip.click();" +
+          "var blocked=0;" +
+          "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
-          "if(player&&player.classList.contains('ad-showing')&&v){v.muted=true;v.playbackRate=16;}" +
-          "else if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}" +
-          "document.querySelectorAll('" + join(remove) + "').forEach(function(el){el.remove()});" +
-          "if(window.AndroidBridge&&v)AndroidBridge.setPlaying(!v.paused&&!v.ended);" +
+          "if(player&&player.classList.contains('ad-showing')&&v){v.muted=true;v.playbackRate=16;" +
+          "if(!window.__ytbAdCounted){window.__ytbAdCounted=1;blocked++;}}" +
+          "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
+          "if(window.__ytbKeep&&!window.__ytbUserPause&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
+          "var rm=document.querySelectorAll('" + join(remove) + "');" +
+          "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
+          "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
+          "if(window.AndroidBridge&&v){AndroidBridge.setPlaying(!v.paused&&!v.ended);" +
+          "if(AndroidBridge.setPlayback)AndroidBridge.setPlayback(!v.paused&&!v.ended,Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0);}" +
+          "try{var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||location.href.match(/youtu.be\\/([A-Za-z0-9_-]{6,})/);" +
+          "if(m&&window.AndroidBridge&&AndroidBridge.setMedia){" +
+          "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
+          "var k=m[1]+'|'+t;if(window.__ytbMediaKey!==k){window.__ytbMediaKey=k;AndroidBridge.setMedia(t||'YouTube Brave',m[1]);}}}catch(e){}" +
           "}catch(e){}},400);})();";
     }
 }

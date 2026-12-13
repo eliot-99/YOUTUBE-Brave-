@@ -9,39 +9,109 @@ import android.os.*;
 import android.util.Rational;
 import android.view.*;
 import android.webkit.*;
-import android.widget.FrameLayout;
-import android.widget.Toast;
+import android.widget.*;
+import android.graphics.Color;
+import android.graphics.Rect;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 
 public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
+    private ProgressBar progress;
+    private TextView statusChip;
+    private View topBar;
+    private View statsOverlay;
+    private boolean inPip = false;
+    private AudioManager audioManager;
+    private AudioFocusRequest focusRequest;
     private View customView;
     private WebChromeClient.CustomViewCallback customCb;
     private volatile boolean videoPlaying = false;
     private FilterEngine filters;
+    private StatsStore stats;
+    private long lastWatchTick = 0;
     private final BroadcastReceiver mediaReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             String a = i.getAction();
-            if ("com.alieno.youtubebrave.PLAY".equals(a)) js("var v=document.querySelector('video');if(v)v.play();");
-            else if ("com.alieno.youtubebrave.PAUSE".equals(a)) js("var v=document.querySelector('video');if(v)v.pause();");
+            if (a != null && a.startsWith("com.alieno.youtubebrave."))
+                mediaCommand(a.substring("com.alieno.youtubebrave.".length()), i.getLongExtra("pos", -1));
         }
     };
 
     public class Bridge {
         @JavascriptInterface public void setPlaying(boolean p) { videoPlaying = p; }
+        @JavascriptInterface public void addAdsBlocked(int n) { if (stats != null) stats.addAdsBlocked(n); }
+        private long lastStateSent = 0; private boolean lastPlaying = false;
+        @JavascriptInterface public void setPlayback(boolean playing, long posMs, long durMs) {
+            videoPlaying = playing;
+            // Watch/listen time: JS ticks every 400ms while a video element exists.
+            long tickNow = System.currentTimeMillis();
+            if (playing && stats != null && lastWatchTick > 0) {
+                long delta = tickNow - lastWatchTick;
+                if (delta > 0 && delta <= 2000) stats.addWatchMs(delta);
+            }
+            lastWatchTick = playing ? tickNow : 0;
+            long now = System.currentTimeMillis();
+            if (playing == lastPlaying && now - lastStateSent < 4000) return;
+            lastPlaying = playing; lastStateSent = now;
+            try {
+                Intent i = new Intent(MainActivity.this, PlaybackService.class);
+                i.setAction("com.alieno.youtubebrave.UPDATE_STATE");
+                i.putExtra("playing", playing); i.putExtra("pos", posMs); i.putExtra("dur", durMs);
+                startService(i);
+            } catch (Exception ignored) {}
+        }
+        @JavascriptInterface public void setMedia(final String title, final String videoId) {
+            if (title == null || videoId == null || videoId.isEmpty()) return;
+            if (videoId.equals(lastVideoId) && title.equals(lastTitle)) return;
+            boolean newVideo = !videoId.equals(lastVideoId);
+            lastVideoId = videoId; lastTitle = title;
+            if (newVideo && stats != null) stats.addVideo();
+            try {
+                Intent i = new Intent(MainActivity.this, PlaybackService.class);
+                i.setAction("com.alieno.youtubebrave.UPDATE_MEDIA");
+                i.putExtra("title", title); i.putExtra("videoId", videoId);
+                startService(i);
+            } catch (Exception ignored) {}
+        }
     }
+    static volatile MainActivity instance;
+    private volatile String lastVideoId = "";
+    private volatile String lastTitle = "";
 
     private void js(String code) { if (web != null) web.post(() -> web.evaluateJavascript(code, null)); }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        instance = this;
         filters = new FilterEngine(this);
+        stats = new StatsStore(this);
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF0F0F0F);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setBackgroundColor(0xFF0F0F0F);
+        topBar = buildTopBar();
+        column.addView(topBar, new LinearLayout.LayoutParams(-1, dp(54)));
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.getProgressDrawable().setColorFilter(0xFFE62117, android.graphics.PorterDuff.Mode.SRC_IN);
+        column.addView(progress, new LinearLayout.LayoutParams(-1, dp(3)));
         web = new WebView(this);
-        root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        column.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
+        root.addView(column, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -70,7 +140,10 @@ public class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
                 String url = req.getUrl().toString().toLowerCase();
                 String host = req.getUrl().getHost() == null ? "" : req.getUrl().getHost().toLowerCase();
-                if (filters.isAd(host, url)) return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                if (filters.isAd(host, url)) {
+                    if (stats != null) stats.addAdsBlocked(1);
+                    return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                }
                 return null;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
@@ -108,10 +181,23 @@ public class MainActivity extends Activity {
                 showSystemUi();
             }
             @Override public boolean onJsAlert(WebView v, String url, String msg, JsResult r) { r.confirm(); return true; }
+            @Override public void onProgressChanged(WebView v, int p) {
+                if (progress != null) {
+                    progress.setProgress(p);
+                    progress.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
+                }
+            }
         });
 
-        registerReceiver(mediaReceiver, new IntentFilter("com.alieno.youtubebrave.PLAY"));
-        registerReceiver(mediaReceiver, new IntentFilter("com.alieno.youtubebrave.PAUSE"));
+        IntentFilter mediaFilter = new IntentFilter();
+        for (String act : new String[]{"PLAY","PAUSE","NEXT","PREV","SEEK","FF","RW"})
+            mediaFilter.addAction("com.alieno.youtubebrave." + act);
+        // Android 14+ (targetSdk 34) crashes with SecurityException if a runtime
+        // receiver for custom actions is registered without an export flag.
+        if (Build.VERSION.SDK_INT >= 33)
+            registerReceiver(mediaReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED);
+        else
+            registerReceiver(mediaReceiver, mediaFilter);
 
         String start = "https://m.youtube.com/";
         Intent in = getIntent();
@@ -124,6 +210,445 @@ public class MainActivity extends Activity {
         startPlaybackService();
     }
 
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private GradientDrawable rounded(int color, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
+    private GradientDrawable roundedStroke(int color, int strokeColor, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(dp(radiusDp));
+        g.setStroke(Math.max(1, dp(1)), strokeColor);
+        return g;
+    }
+
+    // Hand-drawn premium line icons (no glyph fonts): 0=shield, 1=pip, 2=sliders
+    private class IconView extends View {
+        private final int kind; private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        IconView(int kind, int color) { super(MainActivity.this); this.kind = kind;
+            paint.setColor(color); paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND); }
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), u = Math.min(w, h) / 24f;
+            paint.setStrokeWidth(1.9f * u);
+            if (kind == 0) { // shield + check
+                Path p = new Path();
+                p.moveTo(12*u, 3*u); p.lineTo(19*u, 5.5f*u); p.lineTo(19*u, 11*u);
+                p.cubicTo(19*u, 16*u, 16*u, 19.5f*u, 12*u, 21*u);
+                p.cubicTo(8*u, 19.5f*u, 5*u, 16*u, 5*u, 11*u);
+                p.lineTo(5*u, 5.5f*u); p.close(); c.drawPath(p, paint);
+                Path chk = new Path(); chk.moveTo(9*u, 11.8f*u); chk.lineTo(11.2f*u, 14*u); chk.lineTo(15.2f*u, 9.6f*u);
+                c.drawPath(chk, paint);
+            } else if (kind == 1) { // picture-in-picture
+                c.drawRoundRect(new RectF(3*u, 5*u, 21*u, 19*u), 2.5f*u, 2.5f*u, paint);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(new RectF(12.5f*u, 12*u, 19*u, 17*u), 1.5f*u, 1.5f*u, paint);
+                paint.setStyle(Paint.Style.STROKE);
+            } else { // sliders (menu)
+                c.drawLine(4*u, 8*u, 20*u, 8*u, paint);
+                c.drawLine(4*u, 16*u, 20*u, 16*u, paint);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawCircle(15*u, 8*u, 2.6f*u, paint);
+                c.drawCircle(9*u, 16*u, 2.6f*u, paint);
+                paint.setStyle(Paint.Style.STROKE);
+            }
+        }
+    }
+
+    private View buildTopBar() {
+        // Premium slim bar: no logo, no app name - version pill left,
+        // ad-block chip + PiP + menu as one aligned group right.
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(14), 0, dp(12), 0);
+        GradientDrawable bg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF171717, 0xFF101010});
+        bar.setBackground(bg);
+
+        // Version pill (only branding left, per Gurudev)
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(11), dp(6), dp(11), dp(6));
+        pill.setBackground(roundedStroke(0xFF1B1B1B, 0xFF2E2E2E, 999));
+        TextView dot = new TextView(this);
+        dot.setText("\u25CF");
+        dot.setTextColor(0xFFE62117);
+        dot.setTextSize(7);
+        dot.setPadding(0, 0, dp(6), 0);
+        pill.addView(dot);
+        TextView ver = new TextView(this);
+        ver.setText("v1.7");
+        ver.setTextColor(0xFFF2F2F2);
+        ver.setTextSize(13);
+        ver.setTypeface(Typeface.DEFAULT_BOLD);
+        ver.setLetterSpacing(0.04f);
+        pill.addView(ver);
+        bar.addView(pill);
+
+        View spacer = new View(this);
+        bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        // Ad-block status chip: shield icon + label, same 38dp height as buttons
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(dp(11), 0, dp(12), 0);
+        chip.setBackground(roundedStroke(0xFF14231A, 0xFF24543A, 999));
+        chip.addView(new IconView(0, 0xFF4ADE80), new LinearLayout.LayoutParams(dp(17), dp(17)));
+        statusChip = new TextView(this);
+        statusChip.setText("Ad-block ON");
+        statusChip.setTextColor(0xFF4ADE80);
+        statusChip.setTextSize(12);
+        statusChip.setTypeface(Typeface.DEFAULT_BOLD);
+        statusChip.setPadding(dp(6), 0, 0, 0);
+        chip.addView(statusChip);
+        chip.setClickable(true);
+        chip.setContentDescription("Today's summary");
+        chip.setOnClickListener(v -> showStats());
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, dp(38));
+        chipLp.setMargins(0, 0, dp(8), 0);
+        bar.addView(chip, chipLp);
+
+        View pip = iconButton(1, "Picture-in-picture");
+        pip.setOnClickListener(v -> enterPip());
+        LinearLayout.LayoutParams pipLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        pipLp.setMargins(0, 0, dp(8), 0);
+        bar.addView(pip, pipLp);
+
+        View menu = iconButton(2, "Settings");
+        menu.setOnClickListener(v -> showSettings());
+        bar.addView(menu, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        return bar;
+    }
+
+    private View iconButton(int kind, String desc) {
+        FrameLayout btn = new FrameLayout(this);
+        btn.setContentDescription(desc);
+        btn.setClickable(true);
+        btn.setFocusable(true);
+        GradientDrawable base = roundedStroke(0xFF1C1C1C, 0xFF2E2E2E, 13);
+        btn.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(0x33FFFFFF), base, rounded(0xFFFFFFFF, 13)));
+        IconView icon = new IconView(kind, 0xFFF2F2F2);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(21), dp(21));
+        lp.gravity = Gravity.CENTER;
+        btn.addView(icon, lp);
+        return btn;
+    }
+
+    // Lock screen / notification controls land here directly (no broadcast hop).
+    void mediaCommand(final String cmd, final long posMs) {
+        runOnUiThread(() -> {
+            if (web == null) return;
+            web.onResume(); web.resumeTimers();
+            js(filters.injectJs());
+            switch (cmd) {
+                case "PLAY":
+                    requestAudioFocus(); startPlaybackService();
+                    js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                       "var __p=function(){var v=document.querySelector('video');" +
+                       "if(v&&v.paused){var r=v.play();if(r&&r.catch)r.catch(function(){});" +
+                       "var b=document.querySelector('.ytp-play-button');if(b&&v.paused)b.click();}};" +
+                       "__p();setTimeout(__p,350);setTimeout(__p,1000);");
+                    break;
+                case "PAUSE":
+                    js("window.__ytbUserPause=true;window.__ytbKeep=false;" +
+                       "var v=document.querySelector('video');" +
+                       "if(v&&window.__ytbRealPause)window.__ytbRealPause.call(v);else if(v)v.pause();");
+                    break;
+                case "NEXT":
+                    js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                       "var b=document.querySelector('.ytp-next-button');if(b)b.click();");
+                    break;
+                case "PREV":
+                    js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                       "var v=document.querySelector('video');" +
+                       "if(v&&v.currentTime>4){v.currentTime=0;v.play();}" +
+                       "else{var b=document.querySelector('.ytp-prev-button');if(b)b.click();else history.back();}");
+                    break;
+                case "SEEK":
+                    if (posMs >= 0) js("var v=document.querySelector('video');if(v)v.currentTime=" + (posMs / 1000.0) + ";");
+                    break;
+                case "FF":
+                    js("var v=document.querySelector('video');if(v)v.currentTime+=10;");
+                    break;
+                case "RW":
+                    js("var v=document.querySelector('video');if(v)v.currentTime-=10;");
+                    break;
+            }
+        });
+    }
+
+    private void enterPip() {
+        if (!videoPlaying) {
+            Toast.makeText(this, "Play a video first, then tap PiP", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
+                    .setAspectRatio(new Rational(16, 9));
+                if (web != null) {
+                    Rect r = new Rect();
+                    web.getGlobalVisibleRect(r);
+                    if (!r.isEmpty()) b.setSourceRectHint(r);
+                }
+                enterPictureInPictureMode(b.build());
+            } catch (Exception e) {
+                Toast.makeText(this, "Play a video first, then tap PiP", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    // PiP: sudhu video, top bar/progress hide, page chrome CSS diye sorano
+    @Override public void onPictureInPictureModeChanged(boolean isInPip, android.content.res.Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPip, newConfig);
+        inPip = isInPip;
+        if (topBar != null) topBar.setVisibility(isInPip ? View.GONE : View.VISIBLE);
+        if (progress != null && isInPip) progress.setVisibility(View.GONE);
+        js(isInPip ? PIP_ON_JS : PIP_OFF_JS);
+        if (isInPip) enableKeepPlaying();
+    }
+
+    private static final String PIP_ON_JS =
+        "(function(){var s=document.getElementById('ytb-pip');if(!s){s=document.createElement('style');s.id='ytb-pip';" +
+        "s.textContent='html,body{background:#000!important;overflow:hidden!important}" +
+        "ytm-mobile-topbar-renderer,ytm-header,header,#header,.mobile-topbar-header{display:none!important}" +
+        ".html5-video-player,ytm-player,#player,.player-container{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important}" +
+        "video{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;z-index:100000!important}';" +
+        "(document.head||document.documentElement).appendChild(s);}})();";
+    private static final String PIP_OFF_JS =
+        "(function(){var s=document.getElementById('ytb-pip');if(s)s.remove();})();";
+
+    private void requestAudioFocus() {
+        try {
+            if (audioManager == null) audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (Build.VERSION.SDK_INT >= 26) {
+                if (focusRequest == null) focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    .setWillPauseWhenDucked(false).build();
+                audioManager.requestAudioFocus(focusRequest);
+            } else {
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // Background keep-alive: YouTube visibility dekhlei pause kore, tai pause() patch + watchdog
+    private void enableKeepPlaying() {
+        if (!videoPlaying) return;
+        requestAudioFocus();
+        startPlaybackService();
+        js(filters.injectJs());
+        js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+           "var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play();");
+        if (web != null) { web.onResume(); web.resumeTimers(); }
+    }
+
+    private void showSettings() {
+        String[] items = {"Today's summary", "Reload page", "Picture-in-picture", "Background play: how it works",
+            "Ad-block status", "Clear cookies and cache", "About YouTube Brave"};
+        new AlertDialog.Builder(this)
+            .setTitle("Settings")
+            .setItems(items, (d, which) -> {
+                switch (which) {
+                    case 0: showStats(); break;
+                    case 1: web.reload(); break;
+                    case 2: enterPip(); break;
+                    case 3:
+                        new AlertDialog.Builder(this).setTitle("Background play")
+                            .setMessage("Play a video, then lock the screen or switch apps. Audio keeps playing and the notification gives you Play and Pause controls. If your phone stops it after a while, exempt YouTube Brave from battery optimisation in system settings.")
+                            .setPositiveButton("Got it", null).show();
+                        break;
+                    case 4:
+                        new AlertDialog.Builder(this).setTitle("Ad-block status")
+                            .setMessage("Ad blocking is ON.\n\nThree layers are active: network requests to ad hosts are blocked, sponsored slots are removed from the page, and player ads are skipped or muted.\n\nFilter rules version " + filters.version + " (updated remotely).")
+                            .setPositiveButton("Got it", null).show();
+                        break;
+                    case 5:
+                        CookieManager.getInstance().removeAllCookies(null);
+                        web.clearCache(true);
+                        Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
+                        web.loadUrl("https://m.youtube.com/");
+                        break;
+                    case 6:
+                        new AlertDialog.Builder(this).setTitle("About")
+                            .setMessage("YouTube Brave v1.7\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
+                            .setPositiveButton("Close", null).show();
+                        break;
+                }
+            }).show();
+    }
+
+
+    // ---- Today's summary: premium card sheet over the player ----
+    private TextView tv(String text, int color, float size, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextColor(color); t.setTextSize(size);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private LinearLayout statCard(String label, String value, String sub, int accent) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setBackground(roundedStroke(0xFF1B1B1B, 0xFF2C2C2C, 20));
+        TextView lab = tv(label, 0xFF9A9A9A, 11, true);
+        lab.setLetterSpacing(0.12f);
+        card.addView(lab);
+        TextView val = tv(value, accent, 30, true);
+        val.setPadding(0, dp(4), 0, 0);
+        card.addView(val);
+        TextView s = tv(sub, 0xFFBDBDBD, 12.5f, false);
+        s.setPadding(0, dp(2), 0, 0);
+        card.addView(s);
+        return card;
+    }
+
+    private void closeStats() {
+        if (statsOverlay != null && root != null) root.removeView(statsOverlay);
+        statsOverlay = null;
+    }
+
+    private void showStats() {
+        if (stats == null || root == null) return;
+        stats.flush(true);
+        closeStats();
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xCC000000);
+        overlay.setClickable(true);
+        overlay.setOnClickListener(v -> closeStats());
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(20), dp(20), dp(20), dp(22));
+        GradientDrawable sheetBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF1E1E1E, 0xFF121212});
+        sheetBg.setCornerRadius(dp(28));
+        sheetBg.setStroke(Math.max(1, dp(1)), 0xFF333333);
+        sheet.setBackground(sheetBg);
+        sheet.setClickable(true); // taps on the sheet do not close it
+
+        // Header: title + date + close
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout headText = new LinearLayout(this);
+        headText.setOrientation(LinearLayout.VERTICAL);
+        headText.addView(tv("Today's summary", 0xFFFFFFFF, 22, true));
+        String date = new java.text.SimpleDateFormat("EEEE, d MMMM", java.util.Locale.ENGLISH)
+            .format(java.util.Calendar.getInstance().getTime());
+        TextView dateTv = tv(date + "  ·  resets at midnight", 0xFF9A9A9A, 12.5f, false);
+        dateTv.setPadding(0, dp(2), 0, 0);
+        headText.addView(dateTv);
+        head.addView(headText, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView close = tv("\u2715", 0xFFF2F2F2, 16, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(roundedStroke(0xFF242424, 0xFF383838, 999));
+        close.setClickable(true);
+        close.setContentDescription("Close summary");
+        close.setOnClickListener(v -> closeStats());
+        head.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        sheet.addView(head);
+
+        // Two big cards: ads blocked today / watch time today
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+        rowLp.setMargins(0, dp(18), 0, 0);
+        LinearLayout adsCard = statCard("ADS BLOCKED",
+            StatsStore.fmtCount(stats.adsToday()),
+            "today \u00b7 " + StatsStore.fmtCount(stats.adsTotal()) + " all time", 0xFF4ADE80);
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        aLp.setMargins(0, 0, dp(6), 0);
+        row.addView(adsCard, aLp);
+        LinearLayout watchCard = statCard("WATCHED",
+            StatsStore.fmtDuration(stats.watchTodayMs()),
+            "today \u00b7 " + StatsStore.fmtDuration(stats.watchTotalMs()) + " all time", 0xFFFFD02E);
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        wLp.setMargins(dp(6), 0, 0, 0);
+        row.addView(watchCard, wLp);
+        sheet.addView(row, rowLp);
+
+        // Videos today strip
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+        strip.setPadding(dp(16), dp(13), dp(16), dp(13));
+        strip.setBackground(roundedStroke(0xFF1B1B1B, 0xFF2C2C2C, 20));
+        strip.addView(new IconView(1, 0xFFFF6B5E), new LinearLayout.LayoutParams(dp(22), dp(22)));
+        TextView stripText = tv(stats.videosToday() + (stats.videosToday() == 1 ? " video" : " videos") + " played today",
+            0xFFF2F2F2, 15, true);
+        stripText.setPadding(dp(10), 0, 0, 0);
+        strip.addView(stripText, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView shieldText = tv("Ad-block ON", 0xFF4ADE80, 12.5f, true);
+        strip.addView(shieldText);
+        LinearLayout.LayoutParams stripLp = new LinearLayout.LayoutParams(-1, -2);
+        stripLp.setMargins(0, dp(12), 0, 0);
+        sheet.addView(strip, stripLp);
+
+        // Last 7 days watch bars
+        TextView chartLab = tv("WATCH TIME · LAST 7 DAYS", 0xFF9A9A9A, 11, true);
+        chartLab.setLetterSpacing(0.12f);
+        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(-2, -2);
+        clLp.setMargins(dp(2), dp(20), 0, dp(10));
+        sheet.addView(chartLab, clLp);
+        long[] mins = stats.last7WatchMinutes();
+        long max = 1;
+        for (long m : mins) if (m > max) max = m;
+        LinearLayout bars = new LinearLayout(this);
+        bars.setOrientation(LinearLayout.HORIZONTAL);
+        bars.setGravity(Gravity.BOTTOM);
+        String[] dayNames = {"S", "M", "T", "W", "T", "F", "S"};
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        for (int i = 0; i < 7; i++) {
+            java.util.Calendar c = (java.util.Calendar) cal.clone();
+            c.add(java.util.Calendar.DAY_OF_YEAR, i - 6);
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            TextView mv = tv(mins[i] >= 60 ? (mins[i] / 60) + "h" : mins[i] + "m",
+                i == 6 ? 0xFFFFD02E : 0xFF8A8A8A, 10.5f, true);
+            mv.setGravity(Gravity.CENTER);
+            col.addView(mv);
+            View bar = new View(this);
+            int barH = dp(8) + (int) (dp(56) * mins[i] / (double) max);
+            bar.setBackground(rounded(i == 6 ? 0xFFE62117 : 0xFF3A3A3A, 6));
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(26), barH);
+            barLp.setMargins(0, dp(5), 0, dp(6));
+            col.addView(bar, barLp);
+            TextView dl = tv(dayNames[c.get(java.util.Calendar.DAY_OF_WEEK) - 1],
+                i == 6 ? 0xFFFFFFFF : 0xFF8A8A8A, 11, true);
+            dl.setGravity(Gravity.CENTER);
+            col.addView(dl);
+            bars.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        sheet.addView(bars);
+
+        TextView note = tv("Counted on this phone only. Ads blocked counts ad requests stopped, sponsored slots removed and player ads skipped.",
+            0xFF777777, 11.5f, false);
+        LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(-1, -2);
+        noteLp.setMargins(dp(2), dp(16), dp(2), 0);
+        sheet.addView(note, noteLp);
+
+        scroll.addView(sheet, new FrameLayout.LayoutParams(-1, -2));
+        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -2);
+        scrollLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        scrollLp.setMargins(dp(14), dp(40), dp(14), dp(14));
+        overlay.addView(scroll, scrollLp);
+        statsOverlay = overlay;
+        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
     private void hideSystemUi() {
         getWindow().getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
@@ -131,8 +656,12 @@ public class MainActivity extends Activity {
     private void showSystemUi() { getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE); }
 
     private void startPlaybackService() {
-        Intent i = new Intent(this, PlaybackService.class);
-        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+        try {
+            Intent i = new Intent(this, PlaybackService.class);
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
+        } catch (Exception ignored) {
+            // Background play is a feature, never a reason to crash on launch.
+        }
     }
 
     @Override protected void onNewIntent(Intent in) {
@@ -142,30 +671,37 @@ public class MainActivity extends Activity {
 
     @Override public void onUserLeaveHint() {
         super.onUserLeaveHint();
-        if (videoPlaying && Build.VERSION.SDK_INT >= 26) {
-            try {
-                PictureInPictureParams p = new PictureInPictureParams.Builder()
-                    .setAspectRatio(new Rational(16, 9)).build();
-                enterPictureInPictureMode(p);
-            } catch (Exception ignored) {}
-        }
+        // Home dile auto-PiP na: popup bondho korlei audio morto. Background audio-i default,
+        // PiP sudhu top bar er button theke.
+        enableKeepPlaying();
     }
 
     @Override protected void onPause() {
+        if (stats != null) stats.flush(true);
+        // Pause howar agei keep-alive bosao, nahole YouTube agei pause kore dey
+        enableKeepPlaying();
         super.onPause();
-        // Background play: WebView pause kori na, resume rekhe di
-        if (web != null) web.onResume();
+        if (web != null) { web.onResume(); web.resumeTimers(); }
+    }
+    @Override protected void onStop() {
+        enableKeepPlaying();
+        super.onStop();
+        if (web != null) { web.onResume(); web.resumeTimers(); }
     }
     @Override protected void onResume() {
         super.onResume();
-        if (web != null) { web.onResume(); web.evaluateJavascript(filters.injectJs(), null); }
+        if (web != null) { web.onResume(); web.resumeTimers(); web.evaluateJavascript(filters.injectJs(), null);
+            if (inPip) js(PIP_ON_JS); }
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
     @Override public void onBackPressed() {
+        if (statsOverlay != null) { closeStats(); return; }
         if (customView != null) { web.getWebChromeClient().onHideCustomView(); return; }
         if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
     @Override protected void onDestroy() {
+        if (instance == this) instance = null;
+        if (stats != null) stats.flush(true);
         try { unregisterReceiver(mediaReceiver); } catch (Exception ignored) {}
         CookieManager.getInstance().flush();
         super.onDestroy();

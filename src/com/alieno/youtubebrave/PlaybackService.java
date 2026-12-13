@@ -1,16 +1,36 @@
-
 package com.alieno.youtubebrave;
 import android.app.*;
 import android.content.*;
+import android.content.pm.ServiceInfo;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.os.*;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class PlaybackService extends Service {
     private PowerManager.WakeLock wake;
     private MediaSession session;
+    private String mediaTitle = "YouTube Brave";
+    private Bitmap artwork;
+    private boolean playing = true;
+    private long positionMs = 0;
+    private long durationMs = 0;
+
     @Override public IBinder onBind(Intent i) { return null; }
+
+    // Direct call into the activity: broadcasts to a NOT_EXPORTED runtime
+    // receiver were unreliable from the lock screen, so controls never landed.
+    private void command(String cmd, long pos) {
+        MainActivity a = MainActivity.instance;
+        if (a != null) a.mediaCommand(cmd, pos);
+        else sendBroadcast(new Intent("com.alieno.youtubebrave." + cmd)
+                .setPackage(getPackageName()).putExtra("pos", pos));
+    }
+
     @Override public void onCreate() {
         super.onCreate();
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -19,21 +39,47 @@ public class PlaybackService extends Service {
         wake.acquire();
         session = new MediaSession(this, "YouTubeBrave");
         session.setCallback(new MediaSession.Callback() {
-            @Override public void onPlay() { sendBroadcast(new Intent("com.alieno.youtubebrave.PLAY")); setState(true); }
-            @Override public void onPause() { sendBroadcast(new Intent("com.alieno.youtubebrave.PAUSE")); setState(false); }
+            @Override public void onPlay() { command("PLAY", -1); setState(true, positionMs); refreshNotification(); }
+            @Override public void onPause() { command("PAUSE", -1); setState(false, positionMs); refreshNotification(); }
+            @Override public void onSkipToNext() { command("NEXT", -1); }
+            @Override public void onSkipToPrevious() { command("PREV", -1); }
+            @Override public void onSeekTo(long pos) { command("SEEK", pos); setState(playing, pos); }
+            @Override public void onFastForward() { command("FF", -1); }
+            @Override public void onRewind() { command("RW", -1); }
+            @Override public void onStop() { command("PAUSE", -1); setState(false, positionMs); refreshNotification(); }
         });
-        session.setMetadata(new MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, "YouTube Brave")
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Background play cholche").build());
-        setState(true);
+        updateMetadata();
+        setState(true, 0);
         session.setActive(true);
-        startForeground(1, buildNotification());
+        if (Build.VERSION.SDK_INT >= 29)
+            startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        else
+            startForeground(1, buildNotification());
     }
-    private void setState(boolean playing) {
+
+    private void setState(boolean isPlaying, long posMs) {
+        playing = isPlaying;
+        positionMs = Math.max(0, posMs);
+        long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+            | PlaybackState.ACTION_PLAY_PAUSE
+            | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            | PlaybackState.ACTION_SEEK_TO
+            | PlaybackState.ACTION_FAST_FORWARD | PlaybackState.ACTION_REWIND
+            | PlaybackState.ACTION_STOP;
         session.setPlaybackState(new PlaybackState.Builder()
-            .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE)
-            .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, 0, 1f).build());
+            .setActions(actions)
+            .setState(isPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                      positionMs, isPlaying ? 1f : 0f,
+                      SystemClock.elapsedRealtime())
+            .build());
     }
+
+    private PendingIntent serviceAction(String action, int code) {
+        Intent i = new Intent(this, PlaybackService.class).setAction(action);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getService(this, code, i, flags);
+    }
+
     private Notification buildNotification() {
         String ch = "playback";
         if (Build.VERSION.SDK_INT >= 26) {
@@ -42,19 +88,87 @@ public class PlaybackService extends Service {
         }
         Intent open = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent play = PendingIntent.getBroadcast(this, 1, new Intent("com.alieno.youtubebrave.PLAY"), PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent pause = PendingIntent.getBroadcast(this, 2, new Intent("com.alieno.youtubebrave.PAUSE"), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, ch) : new Notification.Builder(this);
-        return b.setContentTitle("YouTube Brave")
-            .setContentText("Background play cholche — tap kore app kholo")
-            .setSmallIcon(android.R.drawable.ic_media_play)
+        if (artwork != null) b.setLargeIcon(artwork);
+        return b.setContentTitle(mediaTitle)
+            .setContentText(playing ? "Playing in the background" : "Paused")
+            .setSmallIcon(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play)
             .setContentIntent(pi).setOngoing(true)
-            .addAction(android.R.drawable.ic_media_play, "Play", play)
-            .addAction(android.R.drawable.ic_media_pause, "Pause", pause)
-            .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()))
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(android.R.drawable.ic_media_previous, "Previous",
+                       serviceAction("com.alieno.youtubebrave.PREV", 3))
+            .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play,
+                       playing ? "Pause" : "Play",
+                       serviceAction(playing ? "com.alieno.youtubebrave.PAUSE"
+                                             : "com.alieno.youtubebrave.PLAY", 4))
+            .addAction(android.R.drawable.ic_media_next, "Next",
+                       serviceAction("com.alieno.youtubebrave.NEXT", 5))
+            .setStyle(new Notification.MediaStyle()
+                .setMediaSession(session.getSessionToken())
+                .setShowActionsInCompactView(0, 1, 2))
             .build();
     }
-    @Override public int onStartCommand(Intent i, int f, int id) { return START_STICKY; }
+
+    private void updateMetadata() {
+        MediaMetadata.Builder b = new MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, mediaTitle)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, mediaTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "YouTube Brave · Background play");
+        if (durationMs > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs);
+        if (artwork != null) {
+            b.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork);
+            b.putBitmap(MediaMetadata.METADATA_KEY_ART, artwork);
+            b.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork);
+        }
+        session.setMetadata(b.build());
+    }
+
+    private void refreshNotification() {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        nm.notify(1, buildNotification());
+    }
+
+    @Override public int onStartCommand(Intent i, int f, int id) {
+        if (i != null && i.getAction() != null) {
+            String a = i.getAction();
+            if (a.equals("com.alieno.youtubebrave.UPDATE_MEDIA")) {
+                String t = i.getStringExtra("title");
+                final String vid = i.getStringExtra("videoId");
+                if (t != null && !t.isEmpty()) mediaTitle = t;
+                positionMs = 0;
+                updateMetadata(); refreshNotification();
+                if (vid != null && !vid.isEmpty()) new Thread(() -> {
+                    try {
+                        HttpURLConnection c = (HttpURLConnection) new URL(
+                            "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg").openConnection();
+                        c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                        Bitmap bmp = BitmapFactory.decodeStream(c.getInputStream());
+                        if (bmp != null) {
+                            artwork = bmp;
+                            new Handler(Looper.getMainLooper()).post(() -> { updateMetadata(); refreshNotification(); });
+                        }
+                    } catch (Exception ignored) {}
+                }).start();
+            } else if (a.equals("com.alieno.youtubebrave.UPDATE_STATE")) {
+                boolean p = i.getBooleanExtra("playing", playing);
+                long pos = i.getLongExtra("pos", positionMs);
+                long dur = i.getLongExtra("dur", 0);
+                boolean changed = p != playing;
+                if (dur > 0 && dur != durationMs) { durationMs = dur; updateMetadata(); }
+                setState(p, pos);
+                if (changed) refreshNotification();
+            } else if (a.startsWith("com.alieno.youtubebrave.")) {
+                // Notification action buttons arrive here as service intents.
+                String cmd = a.substring("com.alieno.youtubebrave.".length());
+                command(cmd, i.getLongExtra("pos", -1));
+                if (cmd.equals("PLAY")) setState(true, positionMs);
+                if (cmd.equals("PAUSE")) setState(false, positionMs);
+                refreshNotification();
+            }
+        }
+        return START_STICKY;
+    }
+
     @Override public void onDestroy() {
         if (wake != null && wake.isHeld()) wake.release();
         if (session != null) { session.setActive(false); session.release(); }

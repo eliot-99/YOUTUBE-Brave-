@@ -1,31 +1,32 @@
 # YouTube Brave (unofficial)
 
-Sudhu YouTube khole emon halka Android app — Brave-er moto subidha: ad-block, background play, PiP.
+A lightweight Android app that opens YouTube only, with Brave-style benefits: ad blocking, background play, and picture-in-picture.
 
-> Unofficial personal project. Not affiliated with YouTube, Google or Brave. YouTube majhe majhe ad system bodlay, tai 100% ad-free guarantee nei.
+> Unofficial personal project. Not affiliated with YouTube, Google, or Brave. YouTube changes its ad system from time to time, so 100% ad-free forever is not guaranteed.
 
 ## Download
-Phone browser diye direct install: **GitHub Release** theke `YouTube-Brave.apk` download koro.
-Website: https://youtube-brave-app.pages.dev
+Install directly from the website: https://youtube-brave-app.pages.dev
+Direct APK: https://youtube-brave-app.pages.dev/download/YouTube-Brave.apk
 
 ## Features
-- Khullei sudhu `m.youtube.com`, bairer link browser-e jay
-- **Ad-block (most important):** ad domain request intercept + page ad slot hide/remove + skip auto-click + unskippable ad mute kore 16x
-- **Remote filter updates:** app protibar start-e `filters/filters.json` fetch kore cache kore — notun ad rule APK update charai chole ashe
-- Background play: foreground service + notification Play/Pause, screen off-eo chole
-- PiP chhoto window, fullscreen, login cookie persist
+- Opens `m.youtube.com` only; external links go to the browser
+- **Ad blocking (the main feature):** ad-domain request interception + page ad-slot removal + skip-button auto-click + unskippable ads muted and fast-forwarded
+- **Remote filter updates:** the app fetches `filters/filters.json` on every start and caches it, so new ad rules arrive without an APK update
+- Background play: foreground service + notification Play/Pause, works with the screen off
+- Picture-in-picture, fullscreen, persistent login cookies
+- Premium in-app chrome: top bar with ad-block status, loading progress, PiP and settings
 
-## Ad-block rules update
-`filters/filters.json` edit kore push korlei sob app notun rule peye jabe. Daily scheduled check YouTube/ad changes dekhe rules update + dorkar hole APK rebuild kore Release dey.
+## Ad-block rule updates
+Edit `filters/filters.json` and push; every installed app picks up the new rules. A daily scheduled check watches for YouTube/ad-delivery changes, updates rules, and rebuilds the APK when code changes are needed.
 
 ## Build
 ```bash
 ./build.sh   # dist/YouTube-Brave.apk, Android 8.0+
 ```
-JDK + Android SDK build-tools 34 lagbe.
+Requires JDK + Android SDK build-tools 34.
 
 ## Honest limits
-- Eta asol Brave na — phone-er WebView engine
-- Google login WebView-te majhe majhe block hote pare
-- Battery saver background play bondho korte pare — app-ke battery optimization theke exempt koro
-- Install-e "unknown app" allow korte hobe
+- This is not the real Brave browser; it uses the phone's WebView engine
+- Google sign-in inside a WebView is sometimes blocked by Google
+- Battery savers can stop background play; exempt the app from battery optimisation
+- Installing requires allowing "unknown apps" for your browser
