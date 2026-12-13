@@ -496,6 +496,13 @@ public class MainActivity extends Activity {
                 f.cubicTo(4.3f*u, 21*u, 3*u, 19.7f*u, 3*u, 18*u);
                 f.close(); c.drawPath(f, paint);
                 c.drawLine(3*u, 9.5f*u, 21*u, 9.5f*u, paint);
+            } else if (kind == 12) { // back triangle, bbox centred on 12,12
+                paint.setStyle(Paint.Style.FILL_AND_STROKE);
+                paint.setStrokeWidth(1.6f * u);
+                Path back = new Path();
+                back.moveTo(8*u, 12*u); back.lineTo(16*u, 5*u); back.lineTo(16*u, 19*u); back.close();
+                c.drawPath(back, paint);
+                paint.setStyle(Paint.Style.STROKE);
             } else if (kind == 11) { // share
                 c.drawCircle(6*u, 12*u, 2.6f*u, paint);
                 c.drawCircle(17.5f*u, 5.5f*u, 2.6f*u, paint);
@@ -533,7 +540,7 @@ public class MainActivity extends Activity {
         // No rounded clip: melting drips must stay fully visible.
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v5.1");
+        ver.setText("v5.2");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -795,7 +802,7 @@ public class MainActivity extends Activity {
 
 
     // ---- Full screens: Menu and Downloads are separate screens with proper
-    // back navigation, not bottom drawers (per Gurudev, v5.1). ----
+    // back navigation, not bottom drawers (per Gurudev, v5.2). ----
     private void closeScreen() {
         if (screenOverlay != null && root != null) root.removeView(screenOverlay);
         screenOverlay = null;
@@ -817,13 +824,16 @@ public class MainActivity extends Activity {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(dp(16), dp(16), dp(16), dp(12));
-        TextView back = tv("\u2190", 0xFFF2F2F2, 21, true);
-        back.setGravity(Gravity.CENTER);
+        FrameLayout back = new FrameLayout(this);
         back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
             roundedStroke(0xFF242424, 0xFF383838, 999), rounded(0xFFFFFFFF, 999)));
         back.setClickable(true);
         back.setContentDescription("Back");
         back.setOnClickListener(v -> backAction.run());
+        IconView backIcon = new IconView(12, 0xFFF2F2F2);
+        FrameLayout.LayoutParams backIconLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+        backIconLp.gravity = Gravity.CENTER;
+        back.addView(backIcon, backIconLp);
         head.addView(back, new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout headText = new LinearLayout(this);
         headText.setOrientation(LinearLayout.VERTICAL);
@@ -904,7 +914,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = screenShell(title, "TubeMitra v5.1", "info", () -> showSettings());
+        LinearLayout sheet = screenShell(title, "TubeMitra v5.2", "info", () -> showSettings());
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -1966,7 +1976,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = screenShell("Menu", "Ad-block ON  \u00b7  v5.1", "settings", () -> closeScreen());
+        LinearLayout sheet = screenShell("Menu", "Ad-block ON  \u00b7  v5.2", "settings", () -> closeScreen());
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { showStats(); }));
@@ -2006,9 +2016,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 5.1 \u00b7 open source", chevron(),
+            "About TubeMitra", "Version 5.2 \u00b7 open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v5.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v5.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
