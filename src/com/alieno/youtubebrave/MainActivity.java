@@ -11,6 +11,7 @@ import android.view.*;
 import android.webkit.*;
 import android.widget.*;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Rect;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
@@ -261,7 +262,7 @@ public class MainActivity extends Activity {
     }
 
     private View buildTopBar() {
-        // Premium slim bar: no logo, no app name - version pill left,
+        // Premium slim bar: app logo + plain version text left (no badge/pill),
         // ad-block chip + PiP + menu as one aligned group right.
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -271,26 +272,28 @@ public class MainActivity extends Activity {
             GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF171717, 0xFF101010});
         bar.setBackground(bg);
 
-        // Version pill (only branding left, per Gurudev)
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(dp(11), dp(6), dp(11), dp(6));
-        pill.setBackground(roundedStroke(0xFF1B1B1B, 0xFF2E2E2E, 999));
-        TextView dot = new TextView(this);
-        dot.setText("\u25CF");
-        dot.setTextColor(0xFFE62117);
-        dot.setTextSize(7);
-        dot.setPadding(0, 0, dp(6), 0);
-        pill.addView(dot);
+        // App logo + version, plain - no badge, no pill, no background (per Gurudev).
+        // Real PNG drawable (never the adaptive-icon XML - that crashed v1.7).
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.splash_icon);
+        logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        logo.setContentDescription("YouTube Brave");
+        logo.setClipToOutline(true);
+        logo.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(9));
+            }
+        });
+        bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v1.8");
+        ver.setText("v1.9");
         ver.setTextColor(0xFFF2F2F2);
-        ver.setTextSize(13);
+        ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
-        ver.setLetterSpacing(0.04f);
-        pill.addView(ver);
-        bar.addView(pill);
+        ver.setLetterSpacing(0.03f);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(-2, -2);
+        verLp.setMargins(dp(9), 0, 0, 0);
+        bar.addView(ver, verLp);
 
         View spacer = new View(this);
         bar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
@@ -482,7 +485,7 @@ public class MainActivity extends Activity {
                         break;
                     case 6:
                         new AlertDialog.Builder(this).setTitle("About")
-                            .setMessage("YouTube Brave v1.8\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
+                            .setMessage("YouTube Brave v1.9\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
                             .setPositiveButton("Close", null).show();
                         break;
                 }
