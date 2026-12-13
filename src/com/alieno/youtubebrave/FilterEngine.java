@@ -136,7 +136,7 @@ public class FilterEngine {
           // Gurudev's own logo can be placed there later. Idempotent and run
           // before the __ytb guard so every inject re-asserts it after SPA nav.
           "try{if(!document.getElementById('__ytbLogoHide')){var __ls=document.createElement('style');__ls.id='__ytbLogoHide';" +
-          "__ls.textContent='ytm-home-logo>*:not(.__ytbBraveLogo),.mobile-topbar-logo>*:not(.__ytbBraveLogo),ytm-mobile-topbar-renderer a[aria-label=\"YouTube Home\"]>*:not(.__ytbBraveLogo),ytd-topbar-logo-renderer>*:not(.__ytbBraveLogo),a#logo>*:not(.__ytbBraveLogo){visibility:hidden!important;opacity:0!important}img.__ytbBraveLogo{visibility:visible!important;opacity:1!important}';" +
+          "__ls.textContent='ytm-home-logo>*:not(.__ytbBraveLogo),.mobile-topbar-logo>*:not(.__ytbBraveLogo),ytm-mobile-topbar-renderer a[aria-label=\"YouTube Home\"]>*:not(.__ytbBraveLogo),ytd-topbar-logo-renderer>*:not(.__ytbBraveLogo),a#logo>*:not(.__ytbBraveLogo){visibility:hidden!important;opacity:0!important}img.__ytbBraveLogo{visibility:visible!important;opacity:1!important}ytm-open-app-button,.mobile-topbar-open-app,a[href^=\"youtube://\"],a[href*=\"play.google.com/store/apps/details?id=com.google.android.youtube\"]{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(__ls);}}catch(e){}" +
           "try{window.__ytbEnsureLogo=function(){try{var host=document.querySelector('ytm-home-logo')||document.querySelector('.mobile-topbar-logo')||document.querySelector('a#logo');if(!host)return;" +
           // Exact YouTube logo slot: same header row as the search icon,
@@ -151,6 +151,8 @@ public class FilterEngine {
           "if(img.parentNode!==header)header.appendChild(img);" +
           // Never show over the search bar: hide on search results and
           // whenever a visible search input/box is open.
+          "img.onclick=function(ev){if(ev){ev.preventDefault();ev.stopPropagation();}location.href='https://m.youtube.com/';};img.style.pointerEvents='auto';" +
+          "try{var __oa=document.querySelectorAll('a,button,ytm-button-renderer,[role=\"button\"]');for(var j=0;j<__oa.length;j++){var __t=(__oa[j].textContent||'').trim();if(__t==='Open App'||__t==='OPEN APP')__oa[j].style.setProperty('display','none','important');}}catch(e){}" +
           "var searching=location.pathname.indexOf('/results')===0;" +
           "if(!searching){var ins=document.querySelectorAll('input[type=\"search\"],input[name=\"search_query\"],ytm-searchbox input,.searchbox-input input');" +
           "for(var i=0;i<ins.length;i++){var r=ins[i].getBoundingClientRect();var cs=getComputedStyle(ins[i]);" +
@@ -195,6 +197,15 @@ public class FilterEngine {
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
           "if(v&&!v.paused&&!v.ended&&!window.__ytbUserPause)window.__ytbKeep=true;" +
           "if(window.__ytbKeep&&!window.__ytbUserPause&&window.__ytbRealHidden&&window.__ytbRealHidden()&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
+          // If a watch video has not started within 3s, reload it.
+          // Guard: max 2 reloads per video (sessionStorage), never infinite.
+          "try{var __vid=(location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||[])[1];" +
+          "if(__vid&&v&&!window.__ytbUserPause){var __started=!v.paused&&!v.ended&&v.readyState>=2;" +
+          "if(__started||v.currentTime>0.5){window.__ytbLoadKey=__vid;window.__ytbLoadSince=0;try{sessionStorage.removeItem('__ytbRetry_'+__vid);}catch(e){}}" +
+          "else{if(window.__ytbLoadKey!==__vid){window.__ytbLoadKey=__vid;window.__ytbLoadSince=Date.now();}" +
+          "else if(window.__ytbLoadSince&&Date.now()-window.__ytbLoadSince>=3000){var __rc=0;try{__rc=parseInt(sessionStorage.getItem('__ytbRetry_'+__vid)||'0',10)||0;}catch(e){}" +
+          "window.__ytbLoadSince=0;if(__rc<2){try{sessionStorage.setItem('__ytbRetry_'+__vid,String(__rc+1));}catch(e){}location.reload();}}}}}" +
+          "else if(!__vid){window.__ytbLoadKey=null;window.__ytbLoadSince=0;}}catch(e){}" +
           "var rm=document.querySelectorAll('" + join(remove) + "');" +
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
