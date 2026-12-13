@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     private View topBar;
     private View statsOverlay;
     private View settingsOverlay;
+    private TextView pullIndicator;
+    private boolean loopEnabled = false;
     private LinearLayout column;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
@@ -74,7 +76,7 @@ public class MainActivity extends Activity {
             if (shouldPlay && !userPaused && backgrounded && !focusLost && !inCall() && web != null) {
                 keepWebVisible();
                 // Always send the resume check: videoPlaying goes stale when
-                // JS timers freeze in background, so gating on it (v3.0) meant
+                // JS timers freeze in background, so gating on it (v3.1) meant
                 // the resume never fired after Chromium's hidden pause landed.
                 // The JS itself only plays when actually paused.
                 if (filters != null) js(filters.injectJs());
@@ -82,6 +84,7 @@ public class MainActivity extends Activity {
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
             }
+            if (loopEnabled && web != null) applyLoop();
             watchdog.postDelayed(this, 1500);
         }
     };
@@ -124,7 +127,7 @@ public class MainActivity extends Activity {
             }
             videoPlaying = playing;
             if (playing) { shouldPlay = true; userPaused = false; }
-            else if (ended) shouldPlay = false;
+            else if (ended && !loopEnabled) shouldPlay = false;
             // Watch/listen time: JS ticks every 400ms while a video element exists.
             long tickNow = System.currentTimeMillis();
             if (playing && stats != null && lastWatchTick > 0) {
@@ -180,7 +183,18 @@ public class MainActivity extends Activity {
         try { web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); } catch (Exception ignored) {}
         try { ws0(web); } catch (Exception ignored) {}
         column.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
+        loopEnabled = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("loop", false);
+        pullIndicator = tv("\u21bb  Release to refresh", 0xFFFFFFFF, 13, true);
+        pullIndicator.setGravity(Gravity.CENTER);
+        pullIndicator.setPadding(dp(16), dp(9), dp(16), dp(9));
+        pullIndicator.setBackground(roundedStroke(0xF01C1C1C, 0xFF3A3A3A, 999));
+        pullIndicator.setVisibility(View.GONE);
+        FrameLayout.LayoutParams pullLp = new FrameLayout.LayoutParams(-2, -2);
+        pullLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        pullLp.setMargins(0, dp(64), 0, 0);
+        // added to root below, after root exists in view hierarchy order
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(pullIndicator, pullLp);
         setContentView(root);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -226,6 +240,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v, String url) {
                 if (filters != null) v.evaluateJavascript(filters.injectJs(), null);
+                applyLoop();
                 CookieManager.getInstance().flush();
             }
             @Override public void onPageStarted(WebView v, String url, Bitmap f) {
@@ -255,6 +270,40 @@ public class MainActivity extends Activity {
                     progress.setProgress(p);
                     progress.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
                 }
+            }
+        });
+
+        // Pull-to-refresh: only at very top of page, strong downward pull.
+        // Never consumes touches below threshold, so scroll/video controls
+        // behave exactly as v3.1.
+        web.setOnTouchListener(new View.OnTouchListener() {
+            private float downY = -1, downX = -1; private boolean pulling = false;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downY = e.getY(); downX = e.getX(); pulling = false; break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (downY >= 0 && web.getScrollY() <= 0 && customView == null) {
+                            float dy = e.getY() - downY;
+                            if (dy > dp(110) && Math.abs(e.getX() - downX) < dy * 0.6f) {
+                                pulling = true;
+                                pullIndicator.setText("\u21bb  Release to refresh");
+                                pullIndicator.setVisibility(View.VISIBLE);
+                                return true;
+                            } else if (dy > dp(55) && Math.abs(e.getX() - downX) < dy * 0.6f) {
+                                pullIndicator.setText("\u2193  Pull to refresh");
+                                pullIndicator.setVisibility(View.VISIBLE);
+                            }
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        pullIndicator.setVisibility(View.GONE);
+                        if (pulling) { pulling = false; downY = -1; web.reload(); return true; }
+                        downY = -1; break;
+                    case MotionEvent.ACTION_CANCEL:
+                        pullIndicator.setVisibility(View.GONE); pulling = false; downY = -1; break;
+                }
+                return false;
             }
         });
 
@@ -353,6 +402,13 @@ public class MainActivity extends Activity {
                 c.drawCircle(12*u, 8*u, 1.5f*u, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 c.drawLine(12*u, 11.5f*u, 12*u, 16.5f*u, paint);
+            } else if (kind == 8) { // loop arrows
+                c.drawArc(new RectF(5*u, 5*u, 19*u, 19*u), -60, 240, false, paint);
+                Path a1 = new Path(); a1.moveTo(18.6f*u, 3.4f*u); a1.lineTo(18.8f*u, 8.6f*u); a1.lineTo(13.8f*u, 7.2f*u);
+                c.drawPath(a1, paint);
+                c.drawArc(new RectF(5*u, 5*u, 19*u, 19*u), 120, 240, false, paint);
+                Path a2 = new Path(); a2.moveTo(5.4f*u, 20.6f*u); a2.lineTo(5.2f*u, 15.4f*u); a2.lineTo(10.2f*u, 16.8f*u);
+                c.drawPath(a2, paint);
             } else { // sliders (menu)
                 c.drawLine(4*u, 8*u, 20*u, 8*u, paint);
                 c.drawLine(4*u, 16*u, 20*u, 16*u, paint);
@@ -389,7 +445,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.0");
+        ver.setText("v3.1");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -499,6 +555,11 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void applyLoop() {
+        js("var v=document.querySelector('video');if(v){v.loop=" + (loopEnabled ? "true" : "false") + ";" +
+           (loopEnabled ? "if(v.ended){v.currentTime=0;var r=v.play();if(r&&r.catch)r.catch(function(){});}" : "") + "}");
+    }
+
     // Chromium pauses media when the WebView window goes hidden. Telling the
     // WebView it is still visible (plus onResume/resumeTimers) is what keeps
     // background audio alive on real phones; JS visibility spoofing alone
@@ -539,7 +600,7 @@ public class MainActivity extends Activity {
         if (userPaused || (!shouldPlay && !videoPlaying)) return; // user paused: minimise must not resume
         shouldPlay = true;
         // Do NOT request audio focus here: Chromium holds it while playing,
-        // and stealing it on minimise is what paused the video (v3.0). Call
+        // and stealing it on minimise is what paused the video (v3.1). Call
         // pause is handled by Chromium's own focus loss + inCall() gate.
         startPlaybackService();
         if (filters != null) js(filters.injectJs());
@@ -661,7 +722,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.0");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.1");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -679,13 +740,23 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.0");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.1");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
         sheet.addView(settingsRow(4, 0xFF262626, 0xFFF2F2F2,
             "Reload page", "Refresh YouTube", chevron(),
             v -> { closeSettings(); if (web != null) web.reload(); }));
+        sheet.addView(settingsRow(8, loopEnabled ? 0xFF2E1717 : 0xFF262626, loopEnabled ? 0xFFFF6B5E : 0xFFF2F2F2,
+            "Loop video", loopEnabled ? "ON \u00b7 current video repeats" : "OFF \u00b7 tap to repeat current video",
+            tv(loopEnabled ? "ON" : "OFF", loopEnabled ? 0xFFFF6B5E : 0xFF8A8A8A, 13, true),
+            v -> {
+                loopEnabled = !loopEnabled;
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("loop", loopEnabled).apply();
+                applyLoop();
+                Toast.makeText(this, loopEnabled ? "Loop ON" : "Loop OFF", Toast.LENGTH_SHORT).show();
+                showSettings();
+            }));
         sheet.addView(settingsRow(5, 0xFF1E1730, 0xFFB79CFF,
             "Background play", "How it works, battery tip", chevron(),
             v -> showInfo("Background play",
@@ -703,9 +774,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 3.0 · open source", chevron(),
+            "About YouTube Brave", "Version 3.1 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v3.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v3.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

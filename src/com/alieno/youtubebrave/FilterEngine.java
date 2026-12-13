@@ -117,6 +117,7 @@ public class FilterEngine {
           "try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});" +
           "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});" +
           "document.hasFocus=function(){return true};}catch(e){}" +
+          "try{if(!window.__ytbPrune){window.__ytbPrune=1;var __jp=JSON.parse;JSON.parse=function(x,r){var o=__jp(x,r);try{var del=function(n,d){if(!n||typeof n!==\"object\"||d>6)return;delete n.adPlacements;delete n.playerAds;delete n.adSlots;for(var k in n)del(n[k],d+1);};del(o,0);}catch(e){}return o;};}}catch(e){}" +
           "if(window.__ytb)return;window.__ytb=1;window.__ytbKeep=false;window.__ytbUserPause=false;" +
           "var __ytbPlaying=function(){var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended)};" +
           "['visibilitychange','pagehide','blur'].forEach(function(ev){" +
@@ -149,7 +150,7 @@ public class FilterEngine {
           "var blocked=0;" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
-          "if(player&&player.classList.contains('ad-showing')&&v){v.muted=true;" +
+          "if(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting'))&&v){v.muted=true;" +
           "v.playbackRate=16;" +
           "if(!window.__ytbAdCounted){window.__ytbAdCounted=1;blocked++;}}" +
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
