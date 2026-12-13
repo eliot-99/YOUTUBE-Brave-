@@ -10,7 +10,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
         <ImageView android:layout_width="22dp" android:layout_height="22dp"
-            android:src="@mipmap/ic_launcher" android:contentDescription="YouTube Brave"/>
+            android:src="@mipmap/ic_launcher" android:contentDescription="TubeMitra"/>
         <TextView android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:layout_marginLeft="8dp"
             android:text="Today's summary" android:textColor="#FFFFFF"
