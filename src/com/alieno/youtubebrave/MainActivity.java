@@ -371,7 +371,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.5");
+        ver.setText("v2.6");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -650,7 +650,7 @@ public class MainActivity extends Activity {
         "try{if(window.__ytbStartTick)window.__ytbStartTick();}catch(e){}})();";
 
 
-    // ---- Floating overlay player (v2.5 fundamental rework) ----
+    // ---- Floating overlay player (v2.6 fundamental rework) ----
     // Android PiP shrinks the whole WebView into a tiny PiP surface; on the
     // real phone that stuttered badly through v2.2-v2.4 despite zero-tick
     // freezes and quality caps. A floating overlay window keeps the WebView
@@ -677,15 +677,34 @@ public class MainActivity extends Activity {
 
     boolean isOverlayActive() { return overlayActive; }
 
+    // Compact bottom-right popup geometry: {width, height, x, y} (v2.6)
+    static int[] floatGeometry(int screenW, int screenH, float density) {
+        int w = Math.min((int) (screenW * 0.56f), Math.round(230 * density));
+        int h = Math.round(30 * density) + w * 9 / 16;
+        int x = screenW - w - Math.round(12 * density);
+        int y = Math.max(Math.round(12 * density), screenH - h - Math.round(84 * density));
+        return new int[]{w, h, x, y};
+    }
+
     private boolean showFloating() {
         if (overlayActive) return true;
         if (web == null || column == null || !canOverlay()) return false;
         if (!videoPlaying && !shouldPlay) return false;
         try {
             int screenW = getResources().getDisplayMetrics().widthPixels;
-            int w = (int) (screenW * 0.82f);
-            int videoH = w * 9 / 16;
-            int handleH = dp(34);
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Rect b = ((WindowManager) getSystemService(WINDOW_SERVICE))
+                            .getCurrentWindowMetrics().getBounds();
+                    screenW = b.width(); screenH = b.height();
+                }
+            } catch (Exception ignored) {}
+            int[] geo = floatGeometry(screenW, screenH,
+                    getResources().getDisplayMetrics().density);
+            int w = geo[0];
+            int handleH = dp(30);
+            int videoH = geo[1] - handleH;
 
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -744,8 +763,11 @@ public class MainActivity extends Activity {
                             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     android.graphics.PixelFormat.TRANSLUCENT);
             floatParams.gravity = Gravity.TOP | Gravity.START;
-            floatParams.x = screenW - w - dp(10);
-            floatParams.y = dp(90);
+            // Bottom-right, sitting above the navigation/gesture bar (v2.6)
+            floatParams.x = geo[2];
+            floatParams.y = geo[3];
+            final int maxX = Math.max(0, screenW - w);
+            final int maxY = Math.max(0, screenH - (handleH + videoH) - dp(24));
 
             // Drag by handle
             final int[] drag = new int[4];
@@ -756,8 +778,10 @@ public class MainActivity extends Activity {
                         drag[2] = (int) e.getRawX(); drag[3] = (int) e.getRawY();
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        floatParams.x = drag[0] + (int) e.getRawX() - drag[2];
-                        floatParams.y = Math.max(0, drag[1] + (int) e.getRawY() - drag[3]);
+                        floatParams.x = Math.max(0, Math.min(maxX,
+                                drag[0] + (int) e.getRawX() - drag[2]));
+                        floatParams.y = Math.max(0, Math.min(maxY,
+                                drag[1] + (int) e.getRawY() - drag[3]));
                         try {
                             ((WindowManager) getSystemService(WINDOW_SERVICE))
                                     .updateViewLayout(floatOverlay, floatParams);
@@ -966,7 +990,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.5");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.6");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -984,7 +1008,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.5");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.6");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1017,9 +1041,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 2.5 · open source", chevron(),
+            "About YouTube Brave", "Version 2.6 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v2.5\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v2.6\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

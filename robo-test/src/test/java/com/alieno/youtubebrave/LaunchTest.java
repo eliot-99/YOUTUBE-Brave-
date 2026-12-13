@@ -85,7 +85,7 @@ public class LaunchTest {
     // Second child: plain version text with no background badge
     assertTrue(bar.getChildAt(1) instanceof android.widget.TextView);
     android.widget.TextView ver = (android.widget.TextView) bar.getChildAt(1);
-    assertEquals("v2.5", ver.getText().toString());
+    assertEquals("v2.6", ver.getText().toString());
     assertNull(ver.getBackground());
     System.out.println("TOPBAR_LOGO_VERSION_OK");
   }
@@ -151,5 +151,19 @@ public class LaunchTest {
     toggle.invoke(a);
     assertFalse(a.isAutoPip());
     System.out.println("AUTO_PIP_SETTINGS_OK");
+  }
+
+  @Test public void floatingPopupIsCompactBottomRight() throws Exception {
+    // Typical phone: 1080x2400 @ density 2.625 (412x914dp)
+    int[] g = MainActivity.floatGeometry(1080, 2400, 2.625f);
+    System.out.println("FLOAT w=" + g[0] + " h=" + g[1] + " x=" + g[2] + " y=" + g[3]
+        + " wDp=" + (g[0]/2.625f) + " rightGapDp=" + ((1080-g[2]-g[0])/2.625f)
+        + " bottomGapDp=" + ((2400-g[3]-g[1])/2.625f));
+    assertTrue("width compact <=230dp", g[0] <= 230 * 2.625f + 1);
+    assertTrue("width <=60% screen", g[0] <= 1080 * 0.60f);
+    assertEquals("right gap 12dp", 12f, (1080 - g[2] - g[0]) / 2.625f, 1f);
+    assertEquals("bottom gap 84dp above nav", 84f, (2400 - g[3] - g[1]) / 2.625f, 1f);
+    assertTrue("in lower half", g[3] > 1200);
+    System.out.println("FLOAT_COMPACT_BOTTOM_RIGHT_OK");
   }
 }
