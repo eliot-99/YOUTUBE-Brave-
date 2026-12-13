@@ -26,7 +26,8 @@ public class LaunchTest {
     assertEquals(android.view.View.GONE, topBar.getVisibility());
     a.onPictureInPictureModeChanged(false, a.getResources().getConfiguration());
     assertEquals(android.view.View.VISIBLE, topBar.getVisibility());
-    // Home (user leave) must NOT auto-enter PiP; background audio is the default
+    // Home (user leave) must NOT auto-enter PiP while the toggle is OFF;
+    // background audio is the default
     a.onUserLeaveHint();
     assertFalse(a.isInPictureInPictureMode());
     c.pause().stop();
@@ -84,7 +85,7 @@ public class LaunchTest {
     // Second child: plain version text with no background badge
     assertTrue(bar.getChildAt(1) instanceof android.widget.TextView);
     android.widget.TextView ver = (android.widget.TextView) bar.getChildAt(1);
-    assertEquals("v2.0", ver.getText().toString());
+    assertEquals("v2.1", ver.getText().toString());
     assertNull(ver.getBackground());
     System.out.println("TOPBAR_LOGO_VERSION_OK");
   }
@@ -121,5 +122,34 @@ public class LaunchTest {
     a.onBackPressed(); // closes sheet first
     assertNull(f.get(a));
     System.out.println("STATS_SHEET_OK");
+  }
+
+  @Test public void autoPipTogglePersistsAndSettingsSheetOpens() throws Exception {
+    android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
+    ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().clear().commit();
+    MainActivity a = Robolectric.buildActivity(MainActivity.class).create().start().resume().get();
+    assertFalse(a.isAutoPip());
+    java.lang.reflect.Method toggle = MainActivity.class.getDeclaredMethod("toggleAutoPip");
+    toggle.setAccessible(true); toggle.invoke(a);
+    assertTrue(a.isAutoPip());
+    assertTrue(ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        .getBoolean("auto_pip", false));
+    // PiP button is red while ON
+    java.lang.reflect.Field pf = MainActivity.class.getDeclaredField("pipButton");
+    pf.setAccessible(true);
+    android.view.View pip = (android.view.View) pf.get(a);
+    assertEquals("Auto picture-in-picture on", pip.getContentDescription().toString());
+    // Settings sheet opens and back closes it
+    java.lang.reflect.Method show = MainActivity.class.getDeclaredMethod("showSettings");
+    show.setAccessible(true); show.invoke(a);
+    java.lang.reflect.Field sf = MainActivity.class.getDeclaredField("settingsOverlay");
+    sf.setAccessible(true);
+    assertNotNull(sf.get(a));
+    a.onBackPressed();
+    assertNull(sf.get(a));
+    // Toggle back off for other tests
+    toggle.invoke(a);
+    assertFalse(a.isAutoPip());
+    System.out.println("AUTO_PIP_SETTINGS_OK");
   }
 }

@@ -12,7 +12,7 @@ a{color:inherit}img{max-width:100%;display:block}
 .nav{position:sticky;top:0;z-index:50;background:var(--yellow);border-bottom:var(--bd)}
 .nav-in{max-width:1180px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;gap:26px}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:800;font-size:19px;text-transform:uppercase}
-.brand span{white-space:nowrap}.brand img{border:var(--bd);border-radius:10px;background:#fff}
+.brand span{white-space:nowrap}.brand img{border:none;border-radius:10px;background:transparent}
 .brand b{color:var(--red2)}
 .tag{font-size:10.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;background:#fff;border:2px solid #111;padding:3px 8px;border-radius:999px;box-shadow:3px 3px 0 #111;transform:rotate(-2deg)}
 .nav-links{display:flex;gap:22px;margin-left:auto}

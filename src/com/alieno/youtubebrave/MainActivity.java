@@ -34,6 +34,10 @@ public class MainActivity extends Activity {
     private TextView statusChip;
     private View topBar;
     private View statsOverlay;
+    private View settingsOverlay;
+    private View pipButton;
+    private IconView pipIcon;
+    private boolean autoPip = false;
     private boolean inPip = false;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
@@ -134,6 +138,8 @@ public class MainActivity extends Activity {
         instance = this;
         try { filters = new FilterEngine(this); } catch (Exception e) { filters = null; }
         try { stats = new StatsStore(this); } catch (Exception e) { stats = null; }
+        try { autoPip = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("auto_pip", false); }
+        catch (Exception e) { autoPip = false; }
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF0F0F0F);
         LinearLayout column = new LinearLayout(this);
@@ -270,6 +276,7 @@ public class MainActivity extends Activity {
         IconView(int kind, int color) { super(MainActivity.this); this.kind = kind;
             paint.setColor(color); paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND); }
+        void setColor(int color) { paint.setColor(color); invalidate(); }
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), u = Math.min(w, h) / 24f;
             paint.setStrokeWidth(1.9f * u);
@@ -286,6 +293,38 @@ public class MainActivity extends Activity {
                 paint.setStyle(Paint.Style.FILL);
                 c.drawRoundRect(new RectF(12.5f*u, 12*u, 19*u, 17*u), 1.5f*u, 1.5f*u, paint);
                 paint.setStyle(Paint.Style.STROKE);
+            } else if (kind == 3) { // bar chart (summary)
+                c.drawLine(4*u, 20*u, 20*u, 20*u, paint);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(new RectF(6*u, 13*u, 9.5f*u, 19*u), 1.2f*u, 1.2f*u, paint);
+                c.drawRoundRect(new RectF(10.8f*u, 8*u, 14.3f*u, 19*u), 1.2f*u, 1.2f*u, paint);
+                c.drawRoundRect(new RectF(15.6f*u, 11*u, 19.1f*u, 19*u), 1.2f*u, 1.2f*u, paint);
+                paint.setStyle(Paint.Style.STROKE);
+            } else if (kind == 4) { // reload
+                c.drawArc(new RectF(5*u, 5*u, 19*u, 19*u), -35, 290, false, paint);
+                Path ah = new Path(); ah.moveTo(19.4f*u, 4.2f*u); ah.lineTo(19.2f*u, 9.4f*u); ah.lineTo(14.2f*u, 8.2f*u);
+                c.drawPath(ah, paint);
+            } else if (kind == 5) { // headphones (background play)
+                c.drawArc(new RectF(4.5f*u, 4*u, 19.5f*u, 19*u), 180, 180, false, paint);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(new RectF(3.5f*u, 12*u, 7.5f*u, 19*u), 2*u, 2*u, paint);
+                c.drawRoundRect(new RectF(16.5f*u, 12*u, 20.5f*u, 19*u), 2*u, 2*u, paint);
+                paint.setStyle(Paint.Style.STROKE);
+            } else if (kind == 6) { // trash (clear)
+                c.drawLine(4*u, 6.5f*u, 20*u, 6.5f*u, paint);
+                c.drawLine(9.5f*u, 6.5f*u, 9.5f*u, 4.5f*u, paint);
+                c.drawLine(14.5f*u, 6.5f*u, 14.5f*u, 4.5f*u, paint);
+                c.drawLine(9.5f*u, 4.5f*u, 14.5f*u, 4.5f*u, paint);
+                Path bin = new Path(); bin.moveTo(6*u, 6.5f*u); bin.lineTo(7.2f*u, 20*u); bin.lineTo(16.8f*u, 20*u); bin.lineTo(18*u, 6.5f*u);
+                c.drawPath(bin, paint);
+                c.drawLine(10*u, 10*u, 10.4f*u, 16.5f*u, paint);
+                c.drawLine(14*u, 10*u, 13.6f*u, 16.5f*u, paint);
+            } else if (kind == 7) { // info
+                c.drawCircle(12*u, 12*u, 8.5f*u, paint);
+                paint.setStyle(Paint.Style.FILL);
+                c.drawCircle(12*u, 8*u, 1.5f*u, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                c.drawLine(12*u, 11.5f*u, 12*u, 16.5f*u, paint);
             } else { // sliders (menu)
                 c.drawLine(4*u, 8*u, 20*u, 8*u, paint);
                 c.drawLine(4*u, 16*u, 20*u, 16*u, paint);
@@ -322,7 +361,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.0");
+        ver.setText("v2.1");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -355,11 +394,13 @@ public class MainActivity extends Activity {
         chipLp.setMargins(0, 0, dp(8), 0);
         bar.addView(chip, chipLp);
 
-        View pip = iconButton(1, "Picture-in-picture");
-        pip.setOnClickListener(v -> enterPip());
+        pipButton = iconButton(1, "Auto picture-in-picture");
+        pipIcon = (IconView) ((FrameLayout) pipButton).getChildAt(0);
+        pipButton.setOnClickListener(v -> toggleAutoPip());
+        stylePipButton();
         LinearLayout.LayoutParams pipLp = new LinearLayout.LayoutParams(dp(40), dp(40));
         pipLp.setMargins(0, 0, dp(8), 0);
-        bar.addView(pip, pipLp);
+        bar.addView(pipButton, pipLp);
 
         View menu = iconButton(2, "Settings");
         menu.setOnClickListener(v -> showSettings());
@@ -381,6 +422,35 @@ public class MainActivity extends Activity {
         btn.addView(icon, lp);
         return btn;
     }
+
+    // Auto-PiP toggle: ON = button turns red and minimising a playing video
+    // pops it into PiP automatically. OFF = background audio (the old default).
+    private void stylePipButton() {
+        if (pipButton == null) return;
+        GradientDrawable base = autoPip
+            ? roundedStroke(0xFFE62117, 0xFFFF5A4E, 13)
+            : roundedStroke(0xFF1C1C1C, 0xFF2E2E2E, 13);
+        pipButton.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(0x33FFFFFF), base, rounded(0xFFFFFFFF, 13)));
+        if (pipIcon != null) pipIcon.setColor(0xFFFFFFFF);
+        pipButton.setContentDescription(autoPip
+            ? "Auto picture-in-picture on" : "Auto picture-in-picture off");
+    }
+
+    private void toggleAutoPip() {
+        autoPip = !autoPip;
+        try {
+            getSharedPreferences("settings", MODE_PRIVATE).edit()
+                .putBoolean("auto_pip", autoPip).apply();
+        } catch (Exception ignored) {}
+        stylePipButton();
+        Toast.makeText(this, autoPip
+            ? "Auto PiP ON — minimise korlei video popup hobe"
+            : "Auto PiP OFF — minimise korle background audio cholbe",
+            Toast.LENGTH_SHORT).show();
+    }
+
+    boolean isAutoPip() { return autoPip; }
 
     // Lock screen / notification controls land here directly (no broadcast hop).
     void mediaCommand(final String cmd, final long posMs) {
@@ -438,25 +508,30 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void enterPip() {
-        if (!videoPlaying) {
-            Toast.makeText(this, "Play a video first, then tap PiP", Toast.LENGTH_SHORT).show();
-            return;
+    private boolean enterPip() { return enterPip(false); }
+
+    private boolean enterPip(boolean auto) {
+        if (!videoPlaying && !shouldPlay) {
+            if (!auto) Toast.makeText(this, "Play a video first, then tap PiP", Toast.LENGTH_SHORT).show();
+            return false;
         }
         if (Build.VERSION.SDK_INT >= 26) {
             try {
                 PictureInPictureParams.Builder b = new PictureInPictureParams.Builder()
                     .setAspectRatio(new Rational(16, 9));
+                if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(autoPip);
                 if (web != null) {
                     Rect r = new Rect();
                     web.getGlobalVisibleRect(r);
                     if (!r.isEmpty()) b.setSourceRectHint(r);
                 }
-                enterPictureInPictureMode(b.build());
+                return enterPictureInPictureMode(b.build());
             } catch (Exception e) {
-                Toast.makeText(this, "Play a video first, then tap PiP", Toast.LENGTH_SHORT).show();
+                if (!auto) Toast.makeText(this, "Play a video first, then tap PiP", Toast.LENGTH_SHORT).show();
+                return false;
             }
         }
+        return false;
     }
 
     // PiP: sudhu video, top bar/progress hide, page chrome CSS diye sorano
@@ -507,39 +582,175 @@ public class MainActivity extends Activity {
         if (web != null) { web.onResume(); web.resumeTimers(); }
     }
 
+    // ---- Settings: premium dark sheet in the app's own design language ----
+    private void closeSettings() {
+        if (settingsOverlay != null && root != null) root.removeView(settingsOverlay);
+        settingsOverlay = null;
+    }
+
+    private LinearLayout sheetShell(String title, String subtitle) {
+        closeSettings();
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(0xCC000000);
+        overlay.setClickable(true);
+        overlay.setOnClickListener(v -> closeSettings());
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(18), dp(18), dp(18), dp(18));
+        GradientDrawable sheetBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF1E1E1E, 0xFF121212});
+        sheetBg.setCornerRadius(dp(28));
+        sheetBg.setStroke(Math.max(1, dp(1)), 0xFF333333);
+        sheet.setBackground(sheetBg);
+        sheet.setClickable(true);
+        // grab handle
+        View handle = new View(this);
+        handle.setBackground(rounded(0xFF3A3A3A, 999));
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(42), dp(4));
+        hLp.gravity = Gravity.CENTER_HORIZONTAL;
+        hLp.setMargins(0, 0, 0, dp(14));
+        sheet.addView(handle, hLp);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout headText = new LinearLayout(this);
+        headText.setOrientation(LinearLayout.VERTICAL);
+        headText.addView(tv(title, 0xFFFFFFFF, 21, true));
+        TextView sub = tv(subtitle, 0xFF9A9A9A, 12.5f, false);
+        sub.setPadding(0, dp(2), 0, 0);
+        headText.addView(sub);
+        head.addView(headText, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView close = tv("\u2715", 0xFFF2F2F2, 15, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(roundedStroke(0xFF242424, 0xFF383838, 999));
+        close.setClickable(true);
+        close.setContentDescription("Close settings");
+        close.setOnClickListener(v -> closeSettings());
+        head.addView(close, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout.LayoutParams headLp = new LinearLayout.LayoutParams(-1, -2);
+        headLp.setMargins(dp(2), 0, 0, dp(14));
+        sheet.addView(head, headLp);
+        scroll.addView(sheet, new FrameLayout.LayoutParams(-1, -2));
+        FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -2);
+        scrollLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        scrollLp.setMargins(dp(14), dp(40), dp(14), dp(14));
+        overlay.addView(scroll, scrollLp);
+        settingsOverlay = overlay;
+        root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        return sheet;
+    }
+
+    private View settingsRow(int iconKind, int tileColor, int iconColor,
+                             String title, String subtitle, View trailing,
+                             View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(11), dp(12), dp(11));
+        GradientDrawable base = roundedStroke(0xFF1B1B1B, 0xFF2C2C2C, 18);
+        row.setBackground(new RippleDrawable(
+            ColorStateList.valueOf(0x22FFFFFF), base, rounded(0xFFFFFFFF, 18)));
+        row.setClickable(true);
+        row.setContentDescription(title);
+        if (click != null) row.setOnClickListener(click);
+        FrameLayout tile = new FrameLayout(this);
+        tile.setBackground(rounded(tileColor, 13));
+        IconView icon = new IconView(iconKind, iconColor);
+        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(22), dp(22));
+        iLp.gravity = Gravity.CENTER;
+        tile.addView(icon, iLp);
+        row.addView(tile, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.addView(tv(title, 0xFFF5F5F5, 15.5f, true));
+        TextView sub = tv(subtitle, 0xFF9A9A9A, 12.5f, false);
+        sub.setPadding(0, dp(1), 0, 0);
+        texts.addView(sub);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tLp.setMargins(dp(12), 0, dp(8), 0);
+        row.addView(texts, tLp);
+        if (trailing != null) row.addView(trailing);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+        rowLp.setMargins(0, 0, 0, dp(8));
+        row.setLayoutParams(rowLp);
+        return row;
+    }
+
+    private TextView chevron() {
+        TextView c = tv("\u203A", 0xFF6E6E6E, 22, false);
+        c.setGravity(Gravity.CENTER);
+        return c;
+    }
+
+    private View togglePill(boolean on) {
+        FrameLayout pill = new FrameLayout(this);
+        pill.setBackground(rounded(on ? 0xFFE62117 : 0xFF333333, 999));
+        View knob = new View(this);
+        knob.setBackground(rounded(0xFFFFFFFF, 999));
+        FrameLayout.LayoutParams kLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        kLp.gravity = (on ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL;
+        kLp.setMargins(dp(3), 0, dp(3), 0);
+        pill.addView(knob, kLp);
+        pill.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(26)));
+        return pill;
+    }
+
+    private void showInfo(String title, String message) {
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.1");
+        TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
+        body.setLineSpacing(dp(3), 1.15f);
+        body.setPadding(dp(4), dp(2), dp(4), dp(6));
+        sheet.addView(body);
+        TextView ok = tv("Got it", 0xFFFFFFFF, 15, true);
+        ok.setGravity(Gravity.CENTER);
+        ok.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+            rounded(0xFFE62117, 16), rounded(0xFFFFFFFF, 16)));
+        ok.setClickable(true);
+        ok.setOnClickListener(v -> closeSettings());
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(-1, dp(50));
+        okLp.setMargins(0, dp(10), 0, 0);
+        sheet.addView(ok, okLp);
+    }
+
     private void showSettings() {
-        String[] items = {"Today's summary", "Reload page", "Picture-in-picture", "Background play: how it works",
-            "Ad-block status", "Clear cookies and cache", "About YouTube Brave"};
-        new AlertDialog.Builder(this)
-            .setTitle("Settings")
-            .setItems(items, (d, which) -> {
-                switch (which) {
-                    case 0: showStats(); break;
-                    case 1: web.reload(); break;
-                    case 2: enterPip(); break;
-                    case 3:
-                        new AlertDialog.Builder(this).setTitle("Background play")
-                            .setMessage("Play a video, then lock the screen or switch apps. Audio keeps playing and the notification gives you Play and Pause controls. If your phone stops it after a while, exempt YouTube Brave from battery optimisation in system settings.")
-                            .setPositiveButton("Got it", null).show();
-                        break;
-                    case 4:
-                        new AlertDialog.Builder(this).setTitle("Ad-block status")
-                            .setMessage("Ad blocking is ON.\n\nThree layers are active: network requests to ad hosts are blocked, sponsored slots are removed from the page, and player ads are skipped or muted.\n\nFilter rules version " + (filters == null ? 0 : filters.version) + " (updated remotely).")
-                            .setPositiveButton("Got it", null).show();
-                        break;
-                    case 5:
-                        CookieManager.getInstance().removeAllCookies(null);
-                        web.clearCache(true);
-                        Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
-                        web.loadUrl("https://m.youtube.com/");
-                        break;
-                    case 6:
-                        new AlertDialog.Builder(this).setTitle("About")
-                            .setMessage("YouTube Brave v2.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
-                            .setPositiveButton("Close", null).show();
-                        break;
-                }
-            }).show();
+        if (root == null) return;
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.1");
+        sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
+            "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
+            v -> { closeSettings(); showStats(); }));
+        sheet.addView(settingsRow(1, autoPip ? 0xFFE62117 : 0xFF262626, 0xFFFFFFFF,
+            "Auto picture-in-picture",
+            autoPip ? "On — minimise = video popup"
+                    : "Off — minimise = background audio",
+            togglePill(autoPip),
+            v -> { toggleAutoPip(); showSettings(); }));
+        sheet.addView(settingsRow(1, 0xFF14202E, 0xFF7AB8FF,
+            "Picture-in-picture now", "Float the playing video over other apps", chevron(),
+            v -> { closeSettings(); enterPip(); }));
+        sheet.addView(settingsRow(4, 0xFF262626, 0xFFF2F2F2,
+            "Reload page", "Refresh YouTube", chevron(),
+            v -> { closeSettings(); if (web != null) web.reload(); }));
+        sheet.addView(settingsRow(5, 0xFF1E1730, 0xFFB79CFF,
+            "Background play", "How it works, battery tip", chevron(),
+            v -> showInfo("Background play",
+                "Play a video, then lock the screen or switch apps. Audio keeps playing and the notification gives you Play and Pause controls.\n\nIf Auto picture-in-picture is on (red PiP button), minimising pops the video into a floating window instead. Turn it off for audio-only background play.\n\nIf your phone stops playback after a while, exempt YouTube Brave from battery optimisation in system settings.")));
+        sheet.addView(settingsRow(0, 0xFF14231A, 0xFF4ADE80,
+            "Ad-block status", "Three layers active", chevron(),
+            v -> showInfo("Ad-block status",
+                "Ad blocking is ON.\n\nThree layers are active: network requests to ad hosts are blocked, sponsored slots are removed from the page, and player ads are skipped or muted.\n\nFilter rules version " + (filters == null ? 0 : filters.version) + " (updated remotely).")));
+        sheet.addView(settingsRow(6, 0xFF2E1717, 0xFFFF8A7A,
+            "Clear cookies and cache", "Signs you out of YouTube", chevron(),
+            v -> {
+                closeSettings();
+                CookieManager.getInstance().removeAllCookies(null);
+                if (web != null) { web.clearCache(true); web.loadUrl("https://m.youtube.com/"); }
+                Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
+            }));
+        sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
+            "About YouTube Brave", "Version 2.1 · open source", chevron(),
+            v -> showInfo("About",
+                "YouTube Brave v2.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -726,8 +937,12 @@ public class MainActivity extends Activity {
 
     @Override public void onUserLeaveHint() {
         super.onUserLeaveHint();
-        // Home dile auto-PiP na: popup bondho korlei audio morto. Background audio-i default,
-        // PiP sudhu top bar er button theke.
+        // Auto-PiP ON (lal button) + video cholche: minimise korlei popup.
+        // OFF thakle background audio-i cholbe, popup asbe na.
+        if (autoPip && (videoPlaying || shouldPlay) && !userPaused && !inPip) {
+            enableKeepPlaying();
+            if (enterPip(true)) return;
+        }
         enableKeepPlaying();
     }
 
@@ -753,6 +968,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) try { web.saveState(out); } catch (Exception ignored) {} }
     @Override public void onBackPressed() {
+        if (settingsOverlay != null) { closeSettings(); return; }
         if (statsOverlay != null) { closeStats(); return; }
         if (customView != null && web != null) { web.getWebChromeClient().onHideCustomView(); return; }
         if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true);

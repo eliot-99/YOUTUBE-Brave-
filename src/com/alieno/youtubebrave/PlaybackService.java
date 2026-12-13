@@ -99,7 +99,7 @@ public class PlaybackService extends Service {
             try {
                 Notification n = new Notification.Builder(this, "playback")
                     .setContentTitle("YouTube Brave")
-                    .setSmallIcon(android.R.drawable.ic_media_play).build();
+                    .setSmallIcon(R.drawable.ic_notification).build();
                 if (Build.VERSION.SDK_INT >= 29)
                     startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
                 else startForeground(1, n);
@@ -143,7 +143,8 @@ public class PlaybackService extends Service {
         if (artwork != null) b.setLargeIcon(artwork);
         return b.setContentTitle(mediaTitle)
             .setContentText(playing ? "Playing in the background" : "Paused")
-            .setSmallIcon(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setSubText("YouTube Brave")
             .setContentIntent(pi).setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(android.R.drawable.ic_media_previous, "Previous",
