@@ -3,6 +3,8 @@ package com.alieno.youtubebrave;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.util.Size;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -480,6 +482,21 @@ public class MainActivity extends Activity {
                 Path ah = new Path(); ah.moveTo(6.5f*u, 10.5f*u); ah.lineTo(12*u, 16.5f*u); ah.lineTo(17.5f*u, 10.5f*u);
                 c.drawPath(ah, paint);
                 c.drawLine(5*u, 20*u, 19*u, 20*u, paint);
+            } else if (kind == 10) { // folder (downloads library)
+                Path f = new Path();
+                f.moveTo(3*u, 7*u); f.lineTo(9*u, 7*u); f.lineTo(11*u, 9.5f*u);
+                f.lineTo(21*u, 9.5f*u); f.lineTo(21*u, 18*u);
+                f.cubicTo(21*u, 19.7f*u, 19.7f*u, 21*u, 18*u, 21*u);
+                f.lineTo(6*u, 21*u);
+                f.cubicTo(4.3f*u, 21*u, 3*u, 19.7f*u, 3*u, 18*u);
+                f.close(); c.drawPath(f, paint);
+                c.drawLine(3*u, 9.5f*u, 21*u, 9.5f*u, paint);
+            } else if (kind == 11) { // share
+                c.drawCircle(6*u, 12*u, 2.6f*u, paint);
+                c.drawCircle(17.5f*u, 5.5f*u, 2.6f*u, paint);
+                c.drawCircle(17.5f*u, 18.5f*u, 2.6f*u, paint);
+                c.drawLine(8.3f*u, 10.8f*u, 15.2f*u, 6.7f*u, paint);
+                c.drawLine(8.3f*u, 13.2f*u, 15.2f*u, 17.3f*u, paint);
             } else { // sliders (menu)
                 c.drawLine(4*u, 8*u, 20*u, 8*u, paint);
                 c.drawLine(4*u, 16*u, 20*u, 16*u, paint);
@@ -511,7 +528,7 @@ public class MainActivity extends Activity {
         // No rounded clip: melting drips must stay fully visible.
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.9");
+        ver.setText("v5.0");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -814,7 +831,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.9");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v5.0");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -1614,15 +1631,230 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    // ---- Downloads library: everything saved to Downloads/TubeMitra ----
+    private static class DlItem {
+        Uri uri; String name, mime; long size, date;
+        boolean isAudio() { return mime != null && mime.startsWith("audio"); }
+    }
+
+    private List<DlItem> queryDownloads() {
+        List<DlItem> out = new ArrayList<>();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                String[] proj = {MediaStore.Downloads._ID,
+                    MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.MIME_TYPE,
+                    MediaStore.Downloads.SIZE, MediaStore.Downloads.DATE_MODIFIED};
+                try (Cursor cur = getContentResolver().query(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, proj,
+                        MediaStore.Downloads.RELATIVE_PATH + " LIKE ?",
+                        new String[]{Environment.DIRECTORY_DOWNLOADS + "/TubeMitra%"},
+                        MediaStore.Downloads.DATE_MODIFIED + " DESC")) {
+                    if (cur != null) while (cur.moveToNext()) {
+                        DlItem it = new DlItem();
+                        it.uri = ContentUris.withAppendedId(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, cur.getLong(0));
+                        it.name = cur.getString(1);
+                        it.mime = cur.getString(2);
+                        it.size = cur.getLong(3);
+                        it.date = cur.getLong(4);
+                        if (it.name != null) out.add(it);
+                    }
+                }
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), "TubeMitra");
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                    for (File f : files) {
+                        if (!f.isFile()) continue;
+                        DlItem it = new DlItem();
+                        it.uri = Uri.fromFile(f);
+                        it.name = f.getName();
+                        it.mime = it.name.endsWith(".m4a") ? "audio/mp4" : "video/mp4";
+                        it.size = f.length();
+                        it.date = f.lastModified() / 1000;
+                        out.add(it);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private void showDownloads() {
+        if (root == null) return;
+        LinearLayout sheet = sheetShell("Downloads", "Videos and audio from TubeMitra");
+        TextView loading = tv("Loading downloads...", 0xFF9A9A9A, 14, false);
+        loading.setPadding(dp(4), dp(8), dp(4), dp(12));
+        sheet.addView(loading);
+        new Thread(() -> {
+            List<DlItem> items = queryDownloads();
+            runOnUiThread(() -> {
+                sheet.removeView(loading);
+                if (items.isEmpty()) {
+                    TextView empty = tv("No downloads yet.\n\nOpen a video and tap the download button - saved videos and audio will show here.",
+                        0xFF9A9A9A, 14.5f, false);
+                    empty.setLineSpacing(dp(3), 1.15f);
+                    empty.setPadding(dp(4), dp(8), dp(4), dp(14));
+                    sheet.addView(empty);
+                    return;
+                }
+                long total = 0;
+                for (DlItem it : items) total += Math.max(0, it.size);
+                TextView head = tv(items.size() + (items.size() == 1 ? " item" : " items")
+                    + "  ·  " + fmtBytes(total), 0xFF9A9A9A, 12.5f, true);
+                head.setPadding(dp(4), 0, dp(4), dp(10));
+                sheet.addView(head);
+                for (DlItem it : items) sheet.addView(downloadItemRow(it));
+            });
+        }).start();
+    }
+
+    private View downloadAction(int kind, int color, String desc, View.OnClickListener click) {
+        FrameLayout btn = new FrameLayout(this);
+        btn.setContentDescription(desc);
+        btn.setClickable(true);
+        btn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+            roundedStroke(0xFF242424, 0xFF383838, 999), rounded(0xFFFFFFFF, 999)));
+        IconView icon = new IconView(kind, color);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(18), dp(18));
+        lp.gravity = Gravity.CENTER;
+        btn.addView(icon, lp);
+        btn.setOnClickListener(click);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        blp.setMargins(dp(6), 0, 0, 0);
+        btn.setLayoutParams(blp);
+        return btn;
+    }
+
+    private View downloadItemRow(final DlItem it) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(12), dp(12), dp(12));
+        card.setBackground(roundedStroke(0xFF1B1B1B, 0xFF2C2C2C, 18));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout thumbBox = new FrameLayout(this);
+        thumbBox.setBackground(rounded(0xFF262626, 12));
+        thumbBox.setClipToOutline(true);
+        thumbBox.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(12));
+            }
+        });
+        IconView ph = new IconView(it.isAudio() ? 5 : 1,
+            it.isAudio() ? 0xFFB79CFF : 0xFFFF6B5E);
+        FrameLayout.LayoutParams phLp = new FrameLayout.LayoutParams(dp(26), dp(26));
+        phLp.gravity = Gravity.CENTER;
+        thumbBox.addView(ph, phLp);
+        final ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumbBox.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
+        top.addView(thumbBox, new LinearLayout.LayoutParams(dp(96), dp(54)));
+        if (!it.isAudio() && Build.VERSION.SDK_INT >= 29) {
+            new Thread(() -> {
+                try {
+                    Bitmap b = getContentResolver().loadThumbnail(it.uri, new Size(320, 180), null);
+                    if (b != null) runOnUiThread(() -> thumb.setImageBitmap(b));
+                } catch (Exception ignored) {}
+            }).start();
+        }
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        String title = it.name.replaceFirst("\\.[^.]+$", "");
+        TextView name = tv(title, 0xFFF5F5F5, 14.5f, true);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(name);
+        String date = it.date > 0 ? new java.text.SimpleDateFormat("d MMM yyyy",
+            Locale.ENGLISH).format(new Date(it.date * 1000)) : "";
+        TextView meta = tv((it.isAudio() ? "Audio" : "Video") + "  ·  "
+            + fmtBytes(it.size) + (date.isEmpty() ? "" : "  ·  " + date),
+            0xFF9A9A9A, 12, false);
+        meta.setPadding(0, dp(3), 0, 0);
+        texts.addView(meta);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tLp.setMargins(dp(12), 0, 0, 0);
+        top.addView(texts, tLp);
+        card.addView(top);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView playLabel = tv("Play", 0xFF4ADE80, 13.5f, true);
+        actions.addView(playLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        actions.addView(downloadAction(1, 0xFF4ADE80, "Play " + title, v -> openDownload(it)));
+        actions.addView(downloadAction(11, 0xFFF2F2F2, "Share " + title, v -> shareDownload(it)));
+        actions.addView(downloadAction(6, 0xFFFF8A7A, "Delete " + title, v -> confirmDeleteDownload(it)));
+        LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(-1, -2);
+        aLp.setMargins(0, dp(10), 0, 0);
+        card.addView(actions, aLp);
+        card.setClickable(true);
+        card.setContentDescription(title);
+        card.setOnClickListener(v -> openDownload(it));
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.setMargins(0, 0, 0, dp(8));
+        card.setLayoutParams(cardLp);
+        return card;
+    }
+
+    private void openDownload(DlItem it) {
+        try {
+            Intent in = new Intent(Intent.ACTION_VIEW);
+            in.setDataAndType(it.uri, it.mime == null ? "*/*" : it.mime);
+            in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(in);
+        } catch (Exception e) {
+            Toast.makeText(this, "No app found to play this file", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void shareDownload(DlItem it) {
+        try {
+            Intent in = new Intent(Intent.ACTION_SEND);
+            in.setType(it.mime == null ? "*/*" : it.mime);
+            in.putExtra(Intent.EXTRA_STREAM, it.uri);
+            in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(in, "Share download"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not share this file", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void confirmDeleteDownload(final DlItem it) {
+        new AlertDialog.Builder(this)
+            .setTitle("Delete download?")
+            .setMessage(it.name)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete", (d, w) -> {
+                boolean ok = false;
+                try {
+                    if ("file".equals(it.uri.getScheme()))
+                        ok = new File(it.uri.getPath()).delete();
+                    else
+                        ok = getContentResolver().delete(it.uri, null, null) > 0;
+                } catch (Exception ignored) {}
+                Toast.makeText(this, ok ? "Deleted" : "Could not delete",
+                    Toast.LENGTH_SHORT).show();
+                if (ok) showDownloads();
+            })
+            .show();
+    }
+
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.9");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v5.0");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
         sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80,
             "Download video", "All resolutions, audio, multiple sources", chevron(),
             v -> { closeSettings(); startDownloadPicker(); }));
+        sheet.addView(settingsRow(10, 0xFF2A1A10, 0xFFFFB86B,
+            "Downloads", "Downloaded videos and audio", chevron(),
+            v -> { closeSettings(); showDownloads(); }));
         sheet.addView(settingsRow(4, 0xFF262626, 0xFFF2F2F2,
             "Reload page", "Refresh YouTube", chevron(),
             v -> { closeSettings(); if (web != null) web.reload(); }));
@@ -1653,9 +1885,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.9 · open source", chevron(),
+            "About TubeMitra", "Version 5.0 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.9\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v5.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
