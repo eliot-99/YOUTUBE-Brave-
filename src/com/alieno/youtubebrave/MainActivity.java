@@ -230,24 +230,16 @@ public class MainActivity extends Activity {
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
         root.addView(pullIndicator, pullLp);
         setContentView(root);
-        // Splash: YouTube-like red play mark + TubeMitra wordmark, fades out.
-        final LinearLayout splash = new LinearLayout(this);
-        splash.setOrientation(LinearLayout.HORIZONTAL);
-        splash.setGravity(Gravity.CENTER);
+        // Splash: supplied TubeMitra wordmark logo, fades out.
+        final FrameLayout splash = new FrameLayout(this);
         splash.setBackgroundColor(0xFF0F0F0F);
-        TextView playMark = new TextView(this);
-        playMark.setText("\u25B6");
-        playMark.setTextColor(0xFFFFFFFF); playMark.setTextSize(26);
-        playMark.setGravity(Gravity.CENTER);
-        playMark.setBackground(rounded(0xFFFF0033, 14));
-        splash.addView(playMark, new LinearLayout.LayoutParams(dp(76), dp(54)));
-        TextView word = new TextView(this);
-        word.setText("TubeMitra");
-        word.setTextColor(0xFFFFFFFF); word.setTextSize(34);
-        word.setTypeface(Typeface.DEFAULT_BOLD); word.setLetterSpacing(-0.02f);
-        LinearLayout.LayoutParams wordLp = new LinearLayout.LayoutParams(-2, -2);
-        wordLp.setMargins(dp(14), 0, 0, 0);
-        splash.addView(word, wordLp);
+        ImageView splashLogo = new ImageView(this);
+        splashLogo.setImageResource(R.drawable.splash_wordmark);
+        splashLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        splashLogo.setContentDescription("TubeMitra");
+        FrameLayout.LayoutParams splashLp = new FrameLayout.LayoutParams(dp(320), dp(77));
+        splashLp.gravity = Gravity.CENTER;
+        splash.addView(splashLogo, splashLp);
         root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
         splash.postDelayed(() -> splash.animate().alpha(0f).setDuration(350)
             .withEndAction(() -> root.removeView(splash)).start(), 1100);
@@ -514,7 +506,7 @@ public class MainActivity extends Activity {
         // Real PNG drawable (never the adaptive-icon XML - that crashed v1.7).
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.splash_icon);
-        logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setContentDescription("TubeMitra");
         logo.setClipToOutline(true);
         logo.setOutlineProvider(new ViewOutlineProvider() {
@@ -524,7 +516,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.7");
+        ver.setText("v4.8");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -827,7 +819,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.7");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.8");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -1629,7 +1621,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.7");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.8");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1666,9 +1658,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.7 · open source", chevron(),
+            "About TubeMitra", "Version 4.8 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.7\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.8\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
