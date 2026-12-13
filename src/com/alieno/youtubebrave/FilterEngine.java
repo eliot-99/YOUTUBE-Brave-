@@ -127,8 +127,10 @@ public class FilterEngine {
           "if(v&&v.tagName==='VIDEO'&&!v.ended){" +
           "if(window.__ytbRealHidden&&window.__ytbRealHidden()){" +
           "if(!window.__ytbUserPause)setTimeout(function(){if(!window.__ytbUserPause&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}},60);}" +
-          "else{window.__ytbUserPause=true;window.__ytbKeep=false;}}},true);" +
-          "document.addEventListener('play',function(e){if(e.target&&e.target.tagName==='VIDEO'){window.__ytbKeep=true;window.__ytbUserPause=false;}},true);" +
+          "else{window.__ytbUserPause=true;window.__ytbKeep=false;" +
+          "if(window.AndroidBridge&&AndroidBridge.userPause)AndroidBridge.userPause();}}},true);" +
+          "document.addEventListener('play',function(e){if(e.target&&e.target.tagName==='VIDEO'){window.__ytbKeep=true;window.__ytbUserPause=false;" +
+          "if(window.AndroidBridge&&AndroidBridge.userPlay)AndroidBridge.userPlay();}},true);" +
           "try{window.__ytbRealPause=HTMLMediaElement.prototype.pause;" +
           "HTMLMediaElement.prototype.pause=function(){" +
           "if(!window.__ytbUserPause&&this.tagName==='VIDEO'&&window.__ytbRealHidden&&window.__ytbRealHidden())return;" +

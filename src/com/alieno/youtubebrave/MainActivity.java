@@ -38,17 +38,21 @@ public class MainActivity extends Activity {
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
     private volatile boolean resumeAfterFocusLoss = false;
+    private volatile boolean focusLost = false;
     // Call / other-app audio: pause automatically, resume when focus returns.
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
         if (change == AudioManager.AUDIOFOCUS_LOSS
                 || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             if (MainActivity.this.videoPlaying || MainActivity.this.shouldPlay) {
                 resumeAfterFocusLoss = change != AudioManager.AUDIOFOCUS_LOSS;
+                focusLost = true;
                 mediaCommand("PAUSE", -1);
-                // mediaCommand(PAUSE) sets userPaused; remember it was a call, not the user
-                if (resumeAfterFocusLoss) { /* keep flag */ }
+                // Call pause is not a user pause: keep intent so watchdog can
+                // resume after the call, but focusLost gates it during the call.
+                if (resumeAfterFocusLoss) { shouldPlay = true; userPaused = false; }
             }
         } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            focusLost = false;
             if (resumeAfterFocusLoss) { resumeAfterFocusLoss = false; mediaCommand("PLAY", -1); }
         }
     };
@@ -67,13 +71,18 @@ public class MainActivity extends Activity {
             // Native watchdog: JS timers can be throttled/frozen in background,
             // the main looper cannot (foreground service keeps the process).
             // Only fight Chromium's hidden-window pause when truly backgrounded.
-            if (shouldPlay && !userPaused && backgrounded && web != null) {
+            if (shouldPlay && !userPaused && backgrounded && !focusLost && !inCall() && web != null) {
                 keepWebVisible();
-                if (!videoPlaying) js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                // Always send the resume check: videoPlaying goes stale when
+                // JS timers freeze in background, so gating on it (v3.0) meant
+                // the resume never fired after Chromium's hidden pause landed.
+                // The JS itself only plays when actually paused.
+                if (filters != null) js(filters.injectJs());
+                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
             }
-            watchdog.postDelayed(this, 2000);
+            watchdog.postDelayed(this, 1500);
         }
     };
     private FilterEngine filters;
@@ -90,9 +99,14 @@ public class MainActivity extends Activity {
     public class Bridge {
         @JavascriptInterface public void setPlaying(boolean p) {
             videoPlaying = p;
-            if (p) { shouldPlay = true; userPaused = false; } // no focus request: stealing Chromium focus auto-paused play
-            else if (!backgrounded) shouldPlay = false;
+            // No focus request: stealing Chromium focus auto-paused play (v2.8).
+            // A foreground paused tick is buffering/ad/user-pause; only the
+            // explicit userPause() signal below clears playback intent, so
+            // minimising during buffering still keeps background audio.
+            if (p) { shouldPlay = true; userPaused = false; }
         }
+        @JavascriptInterface public void userPause() { if (!backgrounded) { userPaused = true; shouldPlay = false; } }
+        @JavascriptInterface public void userPlay() { userPaused = false; shouldPlay = true; }
         @JavascriptInterface public void addAdsBlocked(int n) { if (stats != null) stats.addAdsBlocked(n); }
         private long lastStateSent = 0; private boolean lastPlaying = false;
         @JavascriptInterface public void setPlayback(boolean playing, long posMs, long durMs) {
@@ -110,7 +124,7 @@ public class MainActivity extends Activity {
             }
             videoPlaying = playing;
             if (playing) { shouldPlay = true; userPaused = false; }
-            else if (ended || !backgrounded) shouldPlay = false;
+            else if (ended) shouldPlay = false;
             // Watch/listen time: JS ticks every 400ms while a video element exists.
             long tickNow = System.currentTimeMillis();
             if (playing && stats != null && lastWatchTick > 0) {
@@ -265,7 +279,7 @@ public class MainActivity extends Activity {
         }
         if (b != null) web.restoreState(b); else web.loadUrl(start);
         startPlaybackService();
-        watchdog.postDelayed(watchdogTick, 2000);
+        watchdog.postDelayed(watchdogTick, 1500);
     }
 
     private void ws0(WebView w) { w.getSettings().setOffscreenPreRaster(true); }
@@ -375,7 +389,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v2.9");
+        ver.setText("v3.0");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -451,7 +465,7 @@ public class MainActivity extends Activity {
             }
             switch (cmd) {
                 case "PLAY":
-                    requestAudioFocus(); startPlaybackService();
+                    focusLost = false; startPlaybackService();
                     js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                        "var __p=function(){var v=document.querySelector('video');" +
                        "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}};" +
@@ -513,15 +527,36 @@ public class MainActivity extends Activity {
     }
 
     // Background keep-alive: YouTube visibility dekhlei pause kore, tai pause() patch + watchdog
+    private boolean inCall() {
+        try {
+            if (audioManager == null) audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+            int m = audioManager.getMode();
+            return m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_IN_COMMUNICATION;
+        } catch (Exception e) { return false; }
+    }
+
     private void enableKeepPlaying() {
-        if (!shouldPlay && !videoPlaying) return; // user paused: minimise must not resume
-        shouldPlay = true; userPaused = false;
-        requestAudioFocus();
+        if (userPaused || (!shouldPlay && !videoPlaying)) return; // user paused: minimise must not resume
+        shouldPlay = true;
+        // Do NOT request audio focus here: Chromium holds it while playing,
+        // and stealing it on minimise is what paused the video (v3.0). Call
+        // pause is handled by Chromium's own focus loss + inCall() gate.
         startPlaybackService();
         if (filters != null) js(filters.injectJs());
         js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
-           "var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play();");
+           "var v=document.querySelector('video');if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
         keepWebVisible();
+        // Chromium's hidden-window pause can land AFTER we leave; retry.
+        for (long d : new long[]{350, 900, 1800}) {
+            watchdog.postDelayed(() -> {
+                if (backgrounded && shouldPlay && !userPaused && !focusLost && !inCall() && web != null) {
+                    keepWebVisible();
+                    js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                       "var v=document.querySelector('video');" +
+                       "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
+                }
+            }, d);
+        }
     }
 
     // ---- Settings: premium dark sheet in the app's own design language ----
@@ -626,7 +661,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v2.9");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.0");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -644,7 +679,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v2.9");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.0");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -668,9 +703,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 2.9 · open source", chevron(),
+            "About YouTube Brave", "Version 3.0 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v2.9\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v3.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -857,6 +892,7 @@ public class MainActivity extends Activity {
 
     @Override public void onUserLeaveHint() {
         super.onUserLeaveHint();
+        backgrounded = true;
         // Minimise/Home: no popup. Arm background audio before leaving.
         enableKeepPlaying();
     }
