@@ -131,11 +131,24 @@ public class FilterEngine {
           "__ls.textContent='ytm-home-logo>*:not(.__ytbBraveLogo),.mobile-topbar-logo>*:not(.__ytbBraveLogo),ytm-mobile-topbar-renderer a[aria-label=\"YouTube Home\"]>*:not(.__ytbBraveLogo),ytd-topbar-logo-renderer>*:not(.__ytbBraveLogo),a#logo>*:not(.__ytbBraveLogo){visibility:hidden!important;opacity:0!important}img.__ytbBraveLogo{visibility:visible!important;opacity:1!important}';" +
           "(document.head||document.documentElement).appendChild(__ls);}}catch(e){}" +
           "try{window.__ytbEnsureLogo=function(){try{var host=document.querySelector('ytm-home-logo')||document.querySelector('.mobile-topbar-logo')||document.querySelector('a#logo');if(!host)return;" +
+          // Exact YouTube logo slot: same header row as the search icon,
+          // left-aligned and vertically centred (20px tall like the original).
+          // Absolute inside the header row so it can never flow down over chips.
+          "var header=host.closest? (host.closest('.mobile-topbar-header')||host.parentElement):host.parentElement;if(!header)return;" +
+          "try{if(getComputedStyle(header).position==='static')header.style.position='relative';}catch(e){}" +
           "var img=document.querySelector('img.__ytbBraveLogo');" +
           "if(!img){img=document.createElement('img');img.className='__ytbBraveLogo';img.alt='BraveTube';" +
-          "img.style.cssText='height:22px;width:auto;display:block;visibility:visible!important;opacity:1!important;cursor:pointer';" +
           "img.onclick=function(){location.href='/'};img.src='" + BraveLogo.DATA_URI + "';}" +
-          "if(img.parentNode!==host)host.appendChild(img);}catch(e){}};window.__ytbEnsureLogo();}catch(e){}" +
+          "img.style.cssText='position:absolute;left:12px;top:50%;transform:translateY(-50%);height:20px;width:auto;max-width:112px;z-index:5;display:block;visibility:visible!important;opacity:1!important;cursor:pointer';" +
+          "if(img.parentNode!==header)header.appendChild(img);" +
+          // Never show over the search bar: hide on search results and
+          // whenever a visible search input/box is open.
+          "var searching=location.pathname.indexOf('/results')===0;" +
+          "if(!searching){var ins=document.querySelectorAll('input[type=\"search\"],input[name=\"search_query\"],ytm-searchbox input,.searchbox-input input');" +
+          "for(var i=0;i<ins.length;i++){var r=ins[i].getBoundingClientRect();var cs=getComputedStyle(ins[i]);" +
+          "if(r.width>40&&r.height>10&&cs.display!=='none'&&cs.visibility!=='hidden'){searching=true;break;}}}" +
+          "img.style.display=searching?'none':'block';}catch(e){}};window.__ytbEnsureLogo();" +
+          "if(!window.__ytbLogoClick){window.__ytbLogoClick=1;document.addEventListener('click',function(){setTimeout(window.__ytbEnsureLogo,60);setTimeout(window.__ytbEnsureLogo,350);},true);}}catch(e){}" +
           "if(window.__ytb)return;window.__ytb=1;window.__ytbKeep=false;window.__ytbUserPause=false;" +
           "var __ytbPlaying=function(){var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended)};" +
           "['visibilitychange','pagehide','blur'].forEach(function(ev){" +
