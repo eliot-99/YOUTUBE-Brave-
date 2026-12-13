@@ -1,6 +1,6 @@
 # YouTube Brave (unofficial)
 
-A lightweight Android app that opens YouTube only, with Brave-style benefits: ad blocking, background play, and picture-in-picture.
+A lightweight Android app that opens YouTube only, with Brave-style benefits: ad blocking and background play.
 
 > Unofficial personal project. Not affiliated with YouTube, Google, or Brave. YouTube changes its ad system from time to time, so 100% ad-free forever is not guaranteed.
 
@@ -13,8 +13,8 @@ Direct APK: https://youtube-brave-app.pages.dev/download/YouTube-Brave.apk
 - **Ad blocking (the main feature):** ad-domain request interception + page ad-slot removal + skip-button auto-click + unskippable ads muted and fast-forwarded
 - **Remote filter updates:** the app fetches `filters/filters.json` on every start and caches it, so new ad rules arrive without an APK update
 - Background play: foreground service + notification Play/Pause, works with the screen off
-- Picture-in-picture, fullscreen, persistent login cookies
-- Premium in-app chrome: top bar with ad-block status, loading progress, PiP and settings
+- Fullscreen, persistent login cookies
+- Premium in-app chrome: top bar with ad-block status, loading progress and settings
 
 ## Ad-block rule updates
 Edit `filters/filters.json` and push; every installed app picks up the new rules. A daily scheduled check watches for YouTube/ad-delivery changes, updates rules, and rebuilds the APK when code changes are needed.

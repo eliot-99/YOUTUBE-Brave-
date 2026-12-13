@@ -131,7 +131,7 @@ public class FilterEngine {
           "ms.setActionHandler('seekbackward',function(){var v=document.querySelector('video');if(v)v.currentTime-=10});}}catch(e){}" +
           "var s=document.createElement('style');s.textContent='" + join(hide) + "{display:none!important}';" +
           "(document.head||document.documentElement).appendChild(s);" +
-          "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{if(window.__ytbPip)return;" +
+          "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{" +
           "var blocked=0;" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
@@ -140,7 +140,7 @@ public class FilterEngine {
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
           "if(v&&!v.paused&&!v.ended&&!window.__ytbUserPause)window.__ytbKeep=true;" +
           "if(window.__ytbKeep&&!window.__ytbUserPause&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
-          "var rm=window.__ytbPip?[]:document.querySelectorAll('" + join(remove) + "');" +
+          "var rm=document.querySelectorAll('" + join(remove) + "');" +
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
           "if(window.AndroidBridge&&v){AndroidBridge.setPlaying(!v.paused&&!v.ended);" +

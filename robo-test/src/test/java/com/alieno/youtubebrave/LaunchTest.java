@@ -14,24 +14,14 @@ public class LaunchTest {
     assertNotNull(a.getWindow().getDecorView());
     System.out.println("LAUNCH_OK sdk34");
   }
-  @Test public void pipHidesTopBarAndHomeKeepsBackgroundAudio() throws Exception {
+  @Test public void homeKeepsBackgroundAudioWithoutPopup() throws Exception {
     org.robolectric.android.controller.ActivityController<MainActivity> c =
       Robolectric.buildActivity(MainActivity.class).create().start().resume();
     MainActivity a = c.get();
-    java.lang.reflect.Field f = MainActivity.class.getDeclaredField("topBar");
-    f.setAccessible(true);
-    android.view.View topBar = (android.view.View) f.get(a);
-    assertEquals(android.view.View.VISIBLE, topBar.getVisibility());
-    a.onPictureInPictureModeChanged(true, a.getResources().getConfiguration());
-    assertEquals(android.view.View.GONE, topBar.getVisibility());
-    a.onPictureInPictureModeChanged(false, a.getResources().getConfiguration());
-    assertEquals(android.view.View.VISIBLE, topBar.getVisibility());
-    // Home (user leave) must NOT auto-enter PiP while the toggle is OFF;
-    // background audio is the default
     a.onUserLeaveHint();
     assertFalse(a.isInPictureInPictureMode());
     c.pause().stop();
-    System.out.println("PIP_BG_OK");
+    System.out.println("NO_POPUP_BG_OK");
   }
   @Test public void mediaControlsDoNotCrash() {
     MainActivity a = Robolectric.buildActivity(MainActivity.class).create().start().resume().get();
@@ -85,7 +75,7 @@ public class LaunchTest {
     // Second child: plain version text with no background badge
     assertTrue(bar.getChildAt(1) instanceof android.widget.TextView);
     android.widget.TextView ver = (android.widget.TextView) bar.getChildAt(1);
-    assertEquals("v2.6", ver.getText().toString());
+    assertEquals("v2.7", ver.getText().toString());
     assertNull(ver.getBackground());
     System.out.println("TOPBAR_LOGO_VERSION_OK");
   }
@@ -124,22 +114,8 @@ public class LaunchTest {
     System.out.println("STATS_SHEET_OK");
   }
 
-  @Test public void autoPipTogglePersistsAndSettingsSheetOpens() throws Exception {
-    android.content.Context ctx = org.robolectric.RuntimeEnvironment.getApplication();
-    ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().clear().commit();
+  @Test public void settingsSheetOpensWithoutPopupRows() throws Exception {
     MainActivity a = Robolectric.buildActivity(MainActivity.class).create().start().resume().get();
-    assertFalse(a.isAutoPip());
-    java.lang.reflect.Method toggle = MainActivity.class.getDeclaredMethod("toggleAutoPip");
-    toggle.setAccessible(true); toggle.invoke(a);
-    assertTrue(a.isAutoPip());
-    assertTrue(ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-        .getBoolean("auto_pip", false));
-    // PiP button is red while ON
-    java.lang.reflect.Field pf = MainActivity.class.getDeclaredField("pipButton");
-    pf.setAccessible(true);
-    android.view.View pip = (android.view.View) pf.get(a);
-    assertEquals("Auto picture-in-picture on", pip.getContentDescription().toString());
-    // Settings sheet opens and back closes it
     java.lang.reflect.Method show = MainActivity.class.getDeclaredMethod("showSettings");
     show.setAccessible(true); show.invoke(a);
     java.lang.reflect.Field sf = MainActivity.class.getDeclaredField("settingsOverlay");
@@ -147,23 +123,6 @@ public class LaunchTest {
     assertNotNull(sf.get(a));
     a.onBackPressed();
     assertNull(sf.get(a));
-    // Toggle back off for other tests
-    toggle.invoke(a);
-    assertFalse(a.isAutoPip());
-    System.out.println("AUTO_PIP_SETTINGS_OK");
-  }
-
-  @Test public void floatingPopupIsCompactBottomRight() throws Exception {
-    // Typical phone: 1080x2400 @ density 2.625 (412x914dp)
-    int[] g = MainActivity.floatGeometry(1080, 2400, 2.625f);
-    System.out.println("FLOAT w=" + g[0] + " h=" + g[1] + " x=" + g[2] + " y=" + g[3]
-        + " wDp=" + (g[0]/2.625f) + " rightGapDp=" + ((1080-g[2]-g[0])/2.625f)
-        + " bottomGapDp=" + ((2400-g[3]-g[1])/2.625f));
-    assertTrue("width compact <=230dp", g[0] <= 230 * 2.625f + 1);
-    assertTrue("width <=60% screen", g[0] <= 1080 * 0.60f);
-    assertEquals("right gap 12dp", 12f, (1080 - g[2] - g[0]) / 2.625f, 1f);
-    assertEquals("bottom gap 84dp above nav", 84f, (2400 - g[3] - g[1]) / 2.625f, 1f);
-    assertTrue("in lower half", g[3] > 1200);
-    System.out.println("FLOAT_COMPACT_BOTTOM_RIGHT_OK");
+    System.out.println("SETTINGS_NO_POPUP_OK");
   }
 }
