@@ -1,0 +1,9 @@
+/download/*
+  Content-Type: application/vnd.android.package-archive
+  Content-Disposition: attachment
+/assets/*
+  Cache-Control: public, max-age=86400
+
+/filters/*
+  Cache-Control: no-cache
+  Content-Type: application/json

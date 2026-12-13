@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Documentation — YouTube Brave</title>
+<meta name="description" content="How YouTube Brave works: installation, ad blocking layers, remote filter updates, background play, picture-in-picture, troubleshooting, privacy, and honest limits.">
+<link rel="icon" href="favicon.ico?v=icon1" sizes="any">
+<link rel="icon" type="image/png" href="assets/icon.png?v=icon1">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png?v=icon1">
+<link rel="preload" href="assets/fonts/archivo-variable-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=nav-right-1">
+<meta property="og:title" content="Documentation — YouTube Brave">
+<meta property="og:description" content="How YouTube Brave works: installation, ad blocking layers, remote filter updates, background play, picture-in-picture, troubleshooting, privacy, and honest limits.">
+<meta property="og:image" content="assets/screen-home.png">
+<meta property="og:type" content="website">
+</head>
+<body>
+<header class="nav"><div class="nav-in">
+  <a class="brand" href="./"><img src="assets/icon.png?v=icon1" alt="" width="34" height="34"><span>YouTube <b>Brave</b></span><span class="tag">Unofficial</span></a>
+  <nav class="nav-links" aria-label="Main">
+    <a href="index.html#features">Features</a><a href="index.html#how">Ad blocking</a><a href="index.html#screens">Screens</a><a href="docs.html">Docs</a><a href="index.html#faq">FAQ</a>
+  </nav>
+  <div class="nav-actions">
+    <a class="icon-btn" href="https://github.com/Alieno-99/youtube-brave-app" target="_blank" rel="noopener" aria-label="GitHub repository"><svg class="aicon" data-icon="line-md:github-loop" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs><mask id="SVGcZ81hcNk-23"><path fill="#fff" d="M9.5 8c0.83 0 1.5 0.45 1.5 1c0 0.55 -0.67 1 -1.5 1c-0.83 0 -1.5 -0.45 -1.5 -1c0 -0.55 0.67 -1 1.5 -1ZM14.5 8c0.83 0 1.5 0.45 1.5 1c0 0.55 -0.67 1 -1.5 1c-0.83 0 -1.5 -0.45 -1.5 -1c0 -0.55 0.67 -1 1.5 -1Z"/><rect width="8" height="4" x="8" y="7"><animate attributeName="y" dur="9s" keyTimes="0;0.45;0.46;0.54;0.55;1" repeatCount="indefinite" values="7;7;11;11;7;7"/></rect></mask></defs><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path stroke-dasharray="32" d="M12 4c1.67 0 2.61 0.4 3 0.5c0.53 -0.43 1.94 -1.5 3.5 -1.5c0.34 1 0.29 2.22 0 3c0.75 1 1 2 1 3.5c0 2.19 -0.48 3.58 -1.5 4.5c-1.02 0.92 -2.11 1.37 -3.5 1.5c0.65 0.54 0.5 1.87 0.5 2.5c0 0.73 0 3 0 3M12 4c-1.67 0 -2.61 0.4 -3 0.5c-0.53 -0.43 -1.94 -1.5 -3.5 -1.5c-0.34 1 -0.29 2.22 0 3c-0.75 1 -1 2 -1 3.5c0 2.19 0.48 3.58 1.5 4.5c1.02 0.92 2.11 1.37 3.5 1.5c-0.65 0.54 -0.5 1.87 -0.5 2.5c0 0.73 0 3 0 3"><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.6s" values="32;0"/></path><path stroke-dasharray="10" stroke-dashoffset="10" d="M9 19c-1.41 0 -2.84 -0.56 -3.69 -1.19c-0.84 -0.62 -1.09 -1.66 -2.31 -2.31"><animate attributeName="d" dur="3s" keyTimes="0;0.5;1" repeatCount="indefinite" values="M9 19c-1.41 0 -2.84 -0.56 -3.69 -1.19c-0.84 -0.62 -1.09 -1.66 -2.31 -2.31;M9 19c-1.41 0 -3 -0.5 -4 -0.5c-0.53 0 -1 0 -2 -0.5;M9 19c-1.41 0 -2.84 -0.56 -3.69 -1.19c-0.84 -0.62 -1.09 -1.66 -2.31 -2.31"/><animate fill="freeze" attributeName="stroke-dashoffset" begin="0.7s" dur="0.2s" to="0"/></path></g><path fill="currentColor" d="M0 0h24v24H0z" mask="url(#SVGcZ81hcNk-23)"/></svg></a>
+    <a class="btn btn-dark btn-sm" href="download/YouTube-Brave.apk" download><svg class="aicon" data-icon="line-md:download-loop" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path fill="currentColor" fill-opacity="0" stroke-dasharray="20" d="M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5"><animate attributeName="d" dur="1.5s" keyTimes="0;0.5;1" repeatCount="indefinite" values="M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5;M12 4h2v3h2.5l-4.5 4.5M12 4h-2v3h-2.5l4.5 4.5;M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5"/><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.5s" values="20;0"/><animate fill="freeze" attributeName="fill-opacity" begin="0.7s" dur="0.4s" to="1"/></path><path fill="none" stroke-dasharray="14" stroke-dashoffset="14" d="M6 19h12"><animate fill="freeze" attributeName="stroke-dashoffset" begin="0.5s" dur="0.2s" to="0"/></path></g></svg>Download APK</a>
+  </div>
+</div></header>
+
+<main class="wrap docs-layout">
+  <aside class="docs-side">
+    <p class="eyebrow">Documentation</p>
+    <nav aria-label="Documentation">
+      <a href="#install">Install</a><a href="#using">Using the app</a><a href="#blocking">Ad blocking</a>
+      <a href="#filters">Remote filter updates</a><a href="#playback">Background play and PiP</a>
+      <a href="#troubleshooting">Troubleshooting</a><a href="#privacy">Privacy</a><a href="#limits">Honest limits</a>
+    </nav>
+    <a class="btn btn-red btn-sm" href="download/YouTube-Brave.apk" download><svg class="aicon" data-icon="line-md:download-loop" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path fill="currentColor" fill-opacity="0" stroke-dasharray="20" d="M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5"><animate attributeName="d" dur="1.5s" keyTimes="0;0.5;1" repeatCount="indefinite" values="M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5;M12 4h2v3h2.5l-4.5 4.5M12 4h-2v3h-2.5l4.5 4.5;M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5"/><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.5s" values="20;0"/><animate fill="freeze" attributeName="fill-opacity" begin="0.7s" dur="0.4s" to="1"/></path><path fill="none" stroke-dasharray="14" stroke-dashoffset="14" d="M6 19h12"><animate fill="freeze" attributeName="stroke-dashoffset" begin="0.5s" dur="0.2s" to="0"/></path></g></svg>Download APK</a>
+  </aside>
+  <article class="docs-body">
+    <p class="eyebrow">YouTube Brave · Version 1.7</p>
+    <h1>Documentation</h1>
+    <p class="lede">Everything about the app in one place: how to install it, how the ad blocking works, what background play needs from your phone, and where the honest limits are.</p>
+
+    <h2 id="install">Install</h2>
+    <ol class="steps plain">
+      <li><span class="n">1</span><div><b>Download the signed APK</b><span>Use the <a href="download/YouTube-Brave.apk" download>direct download</a> on your Android phone. The file is about 29 KB and needs Android 8.0 or newer.</span></div></li>
+      <li><span class="n">2</span><div><b>Allow installation from your browser</b><span>Android asks before installing any APK from outside the Play Store. Allow it for your browser, then tap Install.</span></div></li>
+      <li><span class="n">3</span><div><b>Allow notifications</b><span>On first launch, allow notifications so the background-play controls can appear. Without this, audio can still play, but you lose the lock-screen controls.</span></div></li>
+      <li><span class="n">4</span><div><b>Optional: open YouTube links in the app</b><span>The app registers for youtube.com and youtu.be links. When Android asks which app to use, choose YouTube Brave.</span></div></li>
+    </ol>
+    <p>Updates are manual. Download the newer APK from this site and install it over the old one; your sign-in and settings are kept. Filter rules, by contrast, update on their own. See <a href="#filters">remote filter updates</a>.</p>
+
+    <h2 id="using">Using the app</h2>
+    <p>The app opens the YouTube mobile site in a focused WebView. Search, subscriptions, history, comments, and fullscreen all work as they do on the mobile site. External links open in your regular browser, because this app deliberately opens YouTube and nothing else.</p>
+    <ul>
+      <li><b>Sign-in is optional.</b> The app works signed out. If you sign in, it happens on YouTube's own pages and the session cookie is stored on your device.</li>
+      <li><b>Back button</b> moves back through YouTube pages first, then leaves the app.</li>
+      <li><b>Today's summary.</b> Tap the green Ad-block chip (or Settings &rarr; Today's summary) to see how many ads were blocked today, how long you watched or listened, and your last 7 days. Counters reset at midnight and are stored only on your phone.</li>
+      <li><b>Fullscreen</b> uses the player's own fullscreen button and rotates with the video.</li>
+    </ul>
+
+    <h2 id="blocking">How ad blocking works</h2>
+    <p>Ad blocking is the main feature, and it is built in three layers so that a single miss does not mean an ad reaches you.</p>
+    <h3>1. Network layer</h3>
+    <p>Before the page loads anything, requests are checked against a list of known ad hosts and ad paths. Hosts such as <code>doubleclick.net</code>, <code>googlesyndication.com</code>, <code>googleadservices.com</code>, and <code>ads.youtube.com</code> are refused outright, along with paths used for ad measurement and sponsored placements. Blocked requests never download, which also saves data.</p>
+    <h3>2. Page layer</h3>
+    <p>As the feed renders, sponsored cards, promoted videos, companion banners, and in-feed ad slots are matched by CSS selectors and removed from the page. A mutation observer keeps watching, so slots injected later while scrolling are removed too.</p>
+    <h3>3. Player layer</h3>
+    <p>If an ad still reaches the player, the app watches for the skip button and presses it the moment it becomes available. For unskippable ads, the player is muted and playback speed is raised until the real video begins, then sound and speed are restored.</p>
+    <p>What no layer can remove: sponsorships a creator records inside the video itself, and ads YouTube may one day serve in a way that is indistinguishable from video content. That is stated plainly on the <a href="index.html">home page</a> too.</p>
+
+    <h2 id="filters">Remote filter updates</h2>
+    <p>The blocking rules live in a small JSON file in the GitHub repository: ad hosts, ad paths, hide selectors, and skip-button selectors. Each time the app starts, it fetches the latest rules and caches them on the device.</p>
+    <ul>
+      <li><b>New rules without a new APK.</b> When YouTube changes ad delivery, updated rules can reach every installed app without a reinstall.</li>
+      <li><b>Offline is fine.</b> If the fetch fails, the app uses the cached rules, and behind those, a built-in copy that ships with the APK.</li>
+      <li><b>Checked daily.</b> The project runs a daily check for YouTube and ad-delivery changes, updates the rules when needed, and rebuilds the APK when code changes are required.</li>
+    </ul>
+
+    <h2 id="playback">Background play and picture-in-picture</h2>
+    <h3>Background play</h3>
+    <p>While a video plays, a foreground service keeps playback alive when you lock the screen or switch apps, and a media notification provides play and pause. The page is also told it is still visible, because YouTube otherwise pauses playback in hidden pages.</p>
+    <p>One phone setting matters: aggressive battery savers on some brands can kill background playback. If audio stops after a few minutes, exempt YouTube Brave from battery optimisation in your phone's app settings.</p>
+    <h3>Picture-in-picture</h3>
+    <p>Press Home while a video is playing and it continues in a floating window over other apps. Tap the window to return, or drag it away to close. If nothing happens, check that picture-in-picture is allowed for the app in Android's special app access settings.</p>
+
+    <h2 id="troubleshooting">Troubleshooting</h2>
+    <div class="faq">
+      <details><summary>An ad got through. What now?</summary><p>Close and reopen the app once, so it fetches the latest filter rules. If the same ad type keeps appearing, report it on <a href="https://github.com/Alieno-99/youtube-brave-app/issues" target="_blank" rel="noopener">GitHub Issues</a> with the video link and a screenshot. That is exactly what the daily rule check feeds on.</p></details>
+      <details><summary>Google sign-in says the browser is not secure</summary><p>Google sometimes blocks sign-in inside WebViews. The app works fully signed out. If you need your subscriptions, try again later, since this check comes and goes, and never enter your password anywhere except Google's own sign-in page.</p></details>
+      <details><summary>Background audio stops after a while</summary><p>Almost always the phone's battery saver. Exempt the app from battery optimisation, and allow notifications so the playback service can stay visible to Android.</p></details>
+      <details><summary>Picture-in-picture does not start</summary><p>Make sure a video is actually playing before pressing Home, and that Android allows picture-in-picture for this app under Settings, Apps, Special access.</p></details>
+      <details><summary>The install fails or says the package is invalid</summary><p>Delete any older partial download and download the APK again from this page. The current signed file is about 29 KB. If Android says an existing app conflicts, uninstall the old copy first, then install.</p></details>
+    </div>
+
+    <h2 id="privacy">Privacy</h2>
+    <p>The app contains no analytics, advertising, or tracking SDKs of its own, and it has no account system. It talks to YouTube, because that is the app, and to GitHub, to fetch filter rules. Your YouTube activity is governed by Google's policies, exactly as on the mobile site. The full source is public, so every claim in this paragraph can be checked.</p>
+
+    <h2 id="limits">Honest limits</h2>
+    <ul>
+      <li>This is an unofficial personal project, not affiliated with YouTube, Google, or Brave Software.</li>
+      <li>Ad blocking is maintained against how ads are served today. It cannot be guaranteed at 100%, forever.</li>
+      <li>Features can break when YouTube changes its player or sign-in flow, until rules or the app are updated.</li>
+      <li>Using unofficial clients carries some account risk. Signed-out use avoids that entirely.</li>
+      <li>There is no Play Store listing. Install and update manually, only from this page or the GitHub repository.</li>
+    </ul>
+    <p><a class="btn btn-red" href="download/YouTube-Brave.apk" download><svg class="aicon" data-icon="line-md:download-loop" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path fill="currentColor" fill-opacity="0" stroke-dasharray="20" d="M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5"><animate attributeName="d" dur="1.5s" keyTimes="0;0.5;1" repeatCount="indefinite" values="M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5;M12 4h2v3h2.5l-4.5 4.5M12 4h-2v3h-2.5l4.5 4.5;M12 4h2v6h2.5l-4.5 4.5M12 4h-2v6h-2.5l4.5 4.5"/><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.5s" values="20;0"/><animate fill="freeze" attributeName="fill-opacity" begin="0.7s" dur="0.4s" to="1"/></path><path fill="none" stroke-dasharray="14" stroke-dashoffset="14" d="M6 19h12"><animate fill="freeze" attributeName="stroke-dashoffset" begin="0.5s" dur="0.2s" to="0"/></path></g></svg>Download YouTube-Brave.apk</a></p>
+  </article>
+</main>
+
+<footer class="foot"><div class="foot-shape" aria-hidden="true"></div><div class="foot-in">
+  <div class="foot-left">
+    <a class="brand" href="./"><img src="assets/icon.png?v=icon1" alt="" width="32" height="32"><span>YouTube <b>Brave</b></span></a>
+    <p>Ad blocking first. Background play, PiP, nothing else.</p>
+  </div>
+  <nav class="foot-pills" aria-label="Footer">
+    <a class="fpill fpill-red" href="download/YouTube-Brave.apk" download>Download APK</a>
+    <a class="fpill" href="docs.html">Docs</a>
+    <a class="fpill" href="https://github.com/Alieno-99/youtube-brave-app" target="_blank" rel="noopener">GitHub</a>
+    <a class="fpill" href="index.html#faq">FAQ</a>
+  </nav>
+  <div class="foot-badge" aria-hidden="true"><span>v1.7</span><small>FREE</small></div>
+</div>
+<div class="foot-bar">Unofficial personal project. Not affiliated with YouTube, Google LLC, or Brave Software.</div>
+</footer>
+<script src="script.js"></script>
+</body></html>
