@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -43,6 +44,7 @@ public class MainActivity extends Activity {
     private View topBar;
     private View statsOverlay;
     private View settingsOverlay;
+    private LinearLayout downloadPopupStack;
     private TextView pullIndicator;
     private boolean loopEnabled = false;
     private LinearLayout column;
@@ -466,7 +468,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.0");
+        ver.setText("v4.1");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -763,7 +765,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.0");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.1");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -979,11 +981,11 @@ public class MainActivity extends Activity {
                     + Math.round(d.bitrate / 1000.0) + " kbps";
             final List<DlFormat> out = new ArrayList<>(videos);
             out.addAll(audios);
-            runOnUiThread(() -> showDownloadSheet(title, out));
+            runOnUiThread(() -> showDownloadSheet(videoId, title, out));
         }).start();
     }
 
-    private void showDownloadSheet(String title, List<DlFormat> formats) {
+    private void showDownloadSheet(String videoId, String title, List<DlFormat> formats) {
         if (root == null) return;
         if (formats.isEmpty()) {
             Toast.makeText(this, "No downloadable formats for this video", Toast.LENGTH_LONG).show(); return;
@@ -1004,12 +1006,213 @@ public class MainActivity extends Activity {
             iLp.gravity = Gravity.CENTER;
             dlBtn.addView(dlIcon, iLp);
             sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80, d.label, sub,
-                dlBtn, v -> { closeSettings(); enqueueDownload(title, d); }));
+                dlBtn, v -> { closeSettings(); enqueueDownload(videoId, title, d); }));
             dlBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
     }
 
-    private void enqueueDownload(final String title, final DlFormat d) {
+    // One live download: the popup card, its cancel flag and speed samples.
+    // Kept fully inside the download path; playback/background code never
+    // reads or writes any of this.
+    private class DlJob {
+        final String videoId, title, name;
+        final DlFormat format;
+        final int notifyId;
+        volatile boolean cancelled = false;
+        volatile HttpURLConnection connection;
+        View card;
+        TextView statusText, detailText, cancelButton;
+        ProgressBar bar;
+        long lastSampleBytes = 0, lastSampleAt = 0, lastUiAt = 0, lastNotifyAt = 0;
+        int lastNotifyPct = -1;
+        double speedBps = 0;
+        DlJob(String videoId, String title, String name, DlFormat format) {
+            this.videoId = videoId == null ? "" : videoId;
+            this.title = title == null || title.isEmpty() ? "TubeMitra video" : title;
+            this.name = name;
+            this.format = format;
+            this.notifyId = 1000 + Math.abs((name + System.nanoTime()).hashCode() % 10000);
+        }
+    }
+
+    private String fmtBytes(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.ENGLISH, "%.0f KB", bytes / 1024.0);
+        if (bytes < 1024L * 1024 * 1024)
+            return String.format(Locale.ENGLISH, "%.1f MB", bytes / 1048576.0);
+        return String.format(Locale.ENGLISH, "%.2f GB", bytes / 1073741824.0);
+    }
+
+    // Bottom progress popup: thumbnail, title, percent, speed, cancel.
+    // Non-modal card above the bottom nav; the page stays usable behind it.
+    private void showDownloadPopup(final DlJob job) {
+        if (root == null) return;
+        if (downloadPopupStack == null) {
+            downloadPopupStack = new LinearLayout(this);
+            downloadPopupStack.setOrientation(LinearLayout.VERTICAL);
+            FrameLayout.LayoutParams stackLp = new FrameLayout.LayoutParams(-1, -2);
+            stackLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            stackLp.setMargins(dp(12), 0, dp(12), dp(72));
+            root.addView(downloadPopupStack, stackLp);
+        }
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(12), dp(12), dp(11));
+        card.setBackground(roundedStroke(0xF71B1B1B, 0xFF383838, 18));
+        card.setElevation(dp(10));
+        card.setClickable(true);
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        final ImageView thumb = new ImageView(this);
+        thumb.setImageResource(R.drawable.splash_icon);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackground(rounded(0xFF262626, 10));
+        thumb.setClipToOutline(true);
+        thumb.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(10));
+            }
+        });
+        thumb.setContentDescription("Video thumbnail");
+        top.addView(thumb, new LinearLayout.LayoutParams(dp(88), dp(50)));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView title = tv(job.title, 0xFFF5F5F5, 14, true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(title);
+        job.statusText = tv("Downloading " + job.format.label, 0xFF9A9A9A, 12, false);
+        job.statusText.setPadding(0, dp(3), 0, 0);
+        job.statusText.setMaxLines(1);
+        job.statusText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        texts.addView(job.statusText);
+        LinearLayout.LayoutParams textsLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        textsLp.setMargins(dp(11), 0, dp(8), 0);
+        top.addView(texts, textsLp);
+        job.cancelButton = tv("Cancel", 0xFFFF8A7A, 12.5f, true);
+        job.cancelButton.setGravity(Gravity.CENTER);
+        job.cancelButton.setPadding(dp(13), dp(8), dp(13), dp(8));
+        job.cancelButton.setBackground(roundedStroke(0xFF2E1717, 0xFF6B2A22, 999));
+        job.cancelButton.setClickable(true);
+        job.cancelButton.setContentDescription("Cancel download");
+        job.cancelButton.setOnClickListener(v -> {
+            if (job.card != null && "Close".equals(job.cancelButton.getText().toString())) {
+                dismissDownloadPopup(job);
+                return;
+            }
+            job.cancelled = true;
+            HttpURLConnection c = job.connection;
+            if (c != null) c.disconnect();
+            job.cancelButton.setText("Cancelling");
+            job.cancelButton.setEnabled(false);
+            job.statusText.setText("Cancelling download...");
+        });
+        top.addView(job.cancelButton, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(top);
+        job.bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        job.bar.setMax(100);
+        job.bar.setProgress(0);
+        job.bar.getProgressDrawable().setColorFilter(0xFFE62117,
+            android.graphics.PorterDuff.Mode.SRC_IN);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, dp(5));
+        barLp.setMargins(0, dp(11), 0, dp(7));
+        card.addView(job.bar, barLp);
+        job.detailText = tv("0%  ·  starting...", 0xFFBDBDBD, 12, false);
+        card.addView(job.detailText);
+        job.card = card;
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.setMargins(0, dp(8), 0, 0);
+        downloadPopupStack.addView(card, cardLp);
+        card.setAlpha(0f);
+        card.setTranslationY(dp(24));
+        card.animate().alpha(1f).translationY(0f).setDuration(260)
+            .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        if (!job.videoId.isEmpty()) new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(
+                    "https://i.ytimg.com/vi/" + job.videoId + "/hqdefault.jpg").openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                final Bitmap bmp = BitmapFactory.decodeStream(c.getInputStream());
+                if (bmp != null) runOnUiThread(() -> thumb.setImageBitmap(bmp));
+            } catch (Exception ignored) { /* app icon stays as placeholder */ }
+        }).start();
+    }
+
+    private void dismissDownloadPopup(final DlJob job) {
+        if (job.card == null || downloadPopupStack == null) return;
+        final View card = job.card;
+        job.card = null;
+        card.animate().alpha(0f).translationY(dp(18)).setDuration(200)
+            .withEndAction(() -> downloadPopupStack.removeView(card)).start();
+    }
+
+    // Progress from the download thread: percent + smoothed speed + ETA.
+    private void reportDownloadProgress(final DlJob job, String phase,
+                                        long downloaded, long total) {
+        long now = System.currentTimeMillis();
+        if (job.lastSampleAt > 0 && now > job.lastSampleAt && downloaded >= job.lastSampleBytes) {
+            double inst = (downloaded - job.lastSampleBytes) * 1000.0 / (now - job.lastSampleAt);
+            job.speedBps = job.speedBps <= 0 ? inst : job.speedBps * 0.65 + inst * 0.35;
+        }
+        job.lastSampleBytes = downloaded;
+        job.lastSampleAt = now;
+        if (now - job.lastUiAt < 250 && total > 0 && downloaded < total) return;
+        job.lastUiAt = now;
+        final int pct = total > 0
+            ? (int) Math.max(0, Math.min(99, downloaded * 100 / total)) : -1;
+        final String detail;
+        if (pct >= 0) {
+            String eta = "";
+            if (job.speedBps > 1024 && total > downloaded) {
+                long secs = Math.round((total - downloaded) / job.speedBps);
+                eta = secs >= 60 ? "  ·  " + (secs / 60) + "m " + (secs % 60) + "s left"
+                                 : "  ·  " + secs + "s left";
+            }
+            detail = pct + "%  ·  " + fmtBytes(downloaded) + " / " + fmtBytes(total)
+                + (job.speedBps > 0 ? "  ·  " + fmtBytes(Math.round(job.speedBps)) + "/s" : "")
+                + eta;
+        } else {
+            detail = fmtBytes(downloaded) + " downloaded"
+                + (job.speedBps > 0 ? "  ·  " + fmtBytes(Math.round(job.speedBps)) + "/s" : "");
+        }
+        final String status = phase + " " + job.format.label;
+        runOnUiThread(() -> {
+            if (job.card == null) return;
+            job.statusText.setText(status);
+            job.detailText.setText(detail);
+            if (pct >= 0) { job.bar.setIndeterminate(false); job.bar.setProgress(pct); }
+            else job.bar.setIndeterminate(true);
+        });
+        if (pct >= 0 && (Math.abs(pct - job.lastNotifyPct) >= 2 || now - job.lastNotifyAt >= 1000)) {
+            job.lastNotifyPct = pct; job.lastNotifyAt = now;
+            downloadNotify(job.notifyId, job.name, pct, false);
+        }
+    }
+
+    private void finishDownloadPopup(final DlJob job, String status, String detail,
+                                     int color, boolean autoDismiss) {
+        runOnUiThread(() -> {
+            if (job.card == null) return;
+            job.statusText.setText(status);
+            job.statusText.setTextColor(color);
+            job.detailText.setText(detail);
+            job.bar.setIndeterminate(false);
+            if (color == 0xFF4ADE80) {
+                job.bar.setProgress(100);
+                job.bar.getProgressDrawable().setColorFilter(color,
+                    android.graphics.PorterDuff.Mode.SRC_IN);
+            }
+            job.cancelButton.setText("Close");
+            job.cancelButton.setEnabled(true);
+            job.cancelButton.setTextColor(0xFFF2F2F2);
+            job.cancelButton.setBackground(roundedStroke(0xFF242424, 0xFF3A3A3A, 999));
+            if (autoDismiss && job.card != null)
+                job.card.postDelayed(() -> dismissDownloadPopup(job), 2500);
+        });
+    }
+
+    private void enqueueDownload(final String videoId, final String title, final DlFormat d) {
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
         String base = (title == null || title.isEmpty() ? "TubeMitra-video" : title)
@@ -1017,10 +1220,10 @@ public class MainActivity extends Activity {
         if (base.length() > 80) base = base.substring(0, 80);
         final String name = base + " [" + d.label.split(" ")[0] + "]."
             + (d.mergeAudio ? "mp4" : d.ext);
-        Toast.makeText(this, "Download started: " + name, Toast.LENGTH_LONG).show();
-        new Thread(() -> runDownload(name, d)).start();
+        final DlJob job = new DlJob(videoId, title, name, d);
+        showDownloadPopup(job);
+        new Thread(() -> runDownload(job)).start();
     }
-
     private void downloadNotify(int id, String title, int pct, boolean done) {
         try {
             String ch = "downloads";
@@ -1038,11 +1241,13 @@ public class MainActivity extends Activity {
     }
 
     // Try every fallback source for this format until one delivers bytes.
-    private boolean downloadToFile(List<String> urls, File dest, long expected,
-                                   int notifyId, String name) {
+    private boolean downloadToFile(DlJob job, List<String> urls, File dest, long expected,
+                                   String phase, long baseBytes) {
         for (String u : urls) {
+            if (job.cancelled) return false;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+                job.connection = c;
                 c.setConnectTimeout(15000); c.setReadTimeout(30000);
                 c.setInstanceFollowRedirects(true);
                 c.setRequestProperty("User-Agent",
@@ -1054,19 +1259,20 @@ public class MainActivity extends Activity {
                 if (total <= 0) total = expected;
                 InputStream in = new BufferedInputStream(c.getInputStream());
                 OutputStream out = new BufferedOutputStream(new FileOutputStream(dest));
-                byte[] buf = new byte[65536]; long got = 0; int n, lastPct = -1;
-                while ((n = in.read(buf)) > 0) {
+                byte[] buf = new byte[65536]; long got = 0; int n;
+                job.lastSampleBytes = baseBytes;
+                job.lastSampleAt = System.currentTimeMillis();
+                while (!job.cancelled && (n = in.read(buf)) > 0) {
                     out.write(buf, 0, n); got += n;
-                    if (total > 0) {
-                        int pct = (int) (got * 100 / total);
-                        if (pct != lastPct && pct % 5 == 0) {
-                            lastPct = pct; downloadNotify(notifyId, name, pct, false);
-                        }
-                    }
+                    long overallTotal = job.format.size > 0 ? job.format.size
+                        : (total > 0 ? baseBytes + total : 0);
+                    reportDownloadProgress(job, phase, baseBytes + got, overallTotal);
                 }
                 out.close(); in.close();
+                if (job.cancelled) return false;
                 if (got > 1024 && (expected <= 0 || got > expected / 2)) return true;
             } catch (Exception ignored) { /* next fallback source */ }
+            finally { job.connection = null; }
         }
         return false;
     }
@@ -1145,22 +1351,40 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return false; }
     }
 
-    private void runDownload(String name, DlFormat d) {
-        int notifyId = 1000 + Math.abs(name.hashCode() % 10000);
+    private void runDownload(DlJob job) {
+        String name = job.name;
+        DlFormat d = job.format;
+        int notifyId = job.notifyId;
         File cache = getCacheDir();
         File vTmp = new File(cache, "dl_v_" + notifyId + ".tmp");
         File aTmp = new File(cache, "dl_a_" + notifyId + ".tmp");
         File mTmp = new File(cache, "dl_m_" + notifyId + ".mp4");
         try {
             downloadNotify(notifyId, name, 0, false);
-            if (!downloadToFile(d.urls, vTmp, d.mergeAudio ? 0 : d.size, notifyId, name))
+            reportDownloadProgress(job, "Downloading", 0, d.size);
+            if (!downloadToFile(job, d.urls, vTmp, d.mergeAudio ? 0 : d.size,
+                    "Downloading", 0)) {
+                if (job.cancelled) throw new IOException("cancelled");
                 throw new IOException("all sources failed");
+            }
             String mime = d.ext.equals("m4a") ? "audio/mp4"
                 : d.ext.equals("webm") ? (d.kind.equals("audio") ? "audio/webm" : "video/webm")
                 : "video/mp4";
             boolean ok;
-            if (d.mergeAudio && downloadToFile(d.audioUrls, aTmp, 0, notifyId, name)
-                    && muxMp4(vTmp, aTmp, mTmp)) {
+            if (d.mergeAudio && downloadToFile(job, d.audioUrls, aTmp, 0,
+                    "Downloading audio", vTmp.length())) {
+                if (job.cancelled) throw new IOException("cancelled");
+                runOnUiThread(() -> {
+                    if (job.card != null) {
+                        job.statusText.setText("Merging audio + video...");
+                        job.detailText.setText("Almost done");
+                        job.bar.setIndeterminate(true);
+                    }
+                });
+            }
+            boolean merged = d.mergeAudio && aTmp.length() > 1024 && muxMp4(vTmp, aTmp, mTmp);
+            if (job.cancelled) throw new IOException("cancelled");
+            if (merged) {
                 ok = publishDownload(mTmp, name, "video/mp4");
             } else {
                 if (d.mergeAudio) runOnUiThread(() -> Toast.makeText(this,
@@ -1169,13 +1393,22 @@ public class MainActivity extends Activity {
             }
             if (!ok) throw new IOException("publish failed");
             downloadNotify(notifyId, name, 100, true);
+            finishDownloadPopup(job, "Download complete",
+                "100%  ·  Saved to Downloads/TubeMitra", 0xFF4ADE80, true);
             runOnUiThread(() -> Toast.makeText(this,
                 "Download complete: Downloads/TubeMitra/" + name, Toast.LENGTH_LONG).show());
         } catch (Exception e) {
             try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(notifyId); }
             catch (Exception ignored) {}
-            runOnUiThread(() -> Toast.makeText(this,
-                "Download failed. Try another resolution.", Toast.LENGTH_LONG).show());
+            if (job.cancelled) {
+                finishDownloadPopup(job, "Download cancelled",
+                    "Partial file deleted", 0xFFFF8A7A, true);
+            } else {
+                finishDownloadPopup(job, "Download failed",
+                    "Try another resolution", 0xFFFF8A7A, false);
+                runOnUiThread(() -> Toast.makeText(this,
+                    "Download failed. Try another resolution.", Toast.LENGTH_LONG).show());
+            }
         } finally {
             vTmp.delete(); aTmp.delete(); mTmp.delete();
         }
@@ -1183,7 +1416,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.0");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.1");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1220,9 +1453,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.0 · open source", chevron(),
+            "About TubeMitra", "Version 4.1 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.1\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
