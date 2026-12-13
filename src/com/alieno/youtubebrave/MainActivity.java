@@ -213,6 +213,27 @@ public class MainActivity extends Activity {
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
         root.addView(pullIndicator, pullLp);
         setContentView(root);
+        // Splash: YouTube-like red play mark + TubeMitra wordmark, fades out.
+        final LinearLayout splash = new LinearLayout(this);
+        splash.setOrientation(LinearLayout.HORIZONTAL);
+        splash.setGravity(Gravity.CENTER);
+        splash.setBackgroundColor(0xFF0F0F0F);
+        TextView playMark = new TextView(this);
+        playMark.setText("\u25B6");
+        playMark.setTextColor(0xFFFFFFFF); playMark.setTextSize(26);
+        playMark.setGravity(Gravity.CENTER);
+        playMark.setBackground(rounded(0xFFFF0033, 14));
+        splash.addView(playMark, new LinearLayout.LayoutParams(dp(76), dp(54)));
+        TextView word = new TextView(this);
+        word.setText("TubeMitra");
+        word.setTextColor(0xFFFFFFFF); word.setTextSize(34);
+        word.setTypeface(Typeface.DEFAULT_BOLD); word.setLetterSpacing(-0.02f);
+        LinearLayout.LayoutParams wordLp = new LinearLayout.LayoutParams(-2, -2);
+        wordLp.setMargins(dp(14), 0, 0, 0);
+        splash.addView(word, wordLp);
+        root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+        splash.postDelayed(() -> splash.animate().alpha(0f).setDuration(350)
+            .withEndAction(() -> root.removeView(splash)).start(), 1100);
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 1);
@@ -395,10 +416,13 @@ public class MainActivity extends Activity {
                 c.drawRoundRect(new RectF(10.8f*u, 8*u, 14.3f*u, 19*u), 1.2f*u, 1.2f*u, paint);
                 c.drawRoundRect(new RectF(15.6f*u, 11*u, 19.1f*u, 19*u), 1.2f*u, 1.2f*u, paint);
                 paint.setStyle(Paint.Style.STROKE);
-            } else if (kind == 4) { // reload
-                c.drawArc(new RectF(5*u, 5*u, 19*u, 19*u), -35, 290, false, paint);
-                Path ah = new Path(); ah.moveTo(19.4f*u, 4.2f*u); ah.lineTo(19.2f*u, 9.4f*u); ah.lineTo(14.2f*u, 8.2f*u);
+            } else if (kind == 4) { // Iconify lucide:refresh-cw
+                c.drawArc(new RectF(3*u, 3*u, 21*u, 21*u), -55, 130, false, paint);
+                Path ah = new Path(); ah.moveTo(21*u, 3*u); ah.lineTo(21*u, 8*u); ah.lineTo(16*u, 8*u);
                 c.drawPath(ah, paint);
+                c.drawArc(new RectF(3*u, 3*u, 21*u, 21*u), 125, 130, false, paint);
+                Path ah2 = new Path(); ah2.moveTo(8*u, 16*u); ah2.lineTo(3*u, 16*u); ah2.lineTo(3*u, 21*u);
+                c.drawPath(ah2, paint);
             } else if (kind == 5) { // headphones (background play)
                 c.drawArc(new RectF(4.5f*u, 4*u, 19.5f*u, 19*u), 180, 180, false, paint);
                 paint.setStyle(Paint.Style.FILL);
@@ -420,20 +444,18 @@ public class MainActivity extends Activity {
                 c.drawCircle(12*u, 8*u, 1.5f*u, paint);
                 paint.setStyle(Paint.Style.STROKE);
                 c.drawLine(12*u, 11.5f*u, 12*u, 16.5f*u, paint);
-            } else if (kind == 8) { // loop/repeat: two opposite horizontal arrows
-                // Distinct from Reload (kind 4, single circular arrow): repeat
-                // is a rounded-rectangle loop - top arrow right, bottom left.
+            } else if (kind == 8) { // Iconify lucide:repeat
                 Path top = new Path();
-                top.moveTo(7*u, 17*u); top.lineTo(7*u, 10*u);
-                top.cubicTo(7*u, 7.5f*u, 8.5f*u, 6*u, 11*u, 6*u); top.lineTo(17*u, 6*u);
+                top.moveTo(3*u, 11*u); top.lineTo(3*u, 10*u);
+                top.cubicTo(3*u, 7.8f*u, 4.8f*u, 6*u, 7*u, 6*u); top.lineTo(21*u, 6*u);
                 c.drawPath(top, paint);
-                Path a1 = new Path(); a1.moveTo(14.5f*u, 2.8f*u); a1.lineTo(17.8f*u, 6*u); a1.lineTo(14.5f*u, 9.2f*u);
+                Path a1 = new Path(); a1.moveTo(17*u, 2*u); a1.lineTo(21*u, 6*u); a1.lineTo(17*u, 10*u);
                 c.drawPath(a1, paint);
                 Path bot = new Path();
-                bot.moveTo(17*u, 7*u); bot.lineTo(17*u, 14*u);
-                bot.cubicTo(17*u, 16.5f*u, 15.5f*u, 18*u, 13*u, 18*u); bot.lineTo(7*u, 18*u);
+                bot.moveTo(21*u, 13*u); bot.lineTo(21*u, 14*u);
+                bot.cubicTo(21*u, 16.2f*u, 19.2f*u, 18*u, 17*u, 18*u); bot.lineTo(3*u, 18*u);
                 c.drawPath(bot, paint);
-                Path a2 = new Path(); a2.moveTo(9.5f*u, 14.8f*u); a2.lineTo(6.2f*u, 18*u); a2.lineTo(9.5f*u, 21.2f*u);
+                Path a2 = new Path(); a2.moveTo(7*u, 14*u); a2.lineTo(3*u, 18*u); a2.lineTo(7*u, 22*u);
                 c.drawPath(a2, paint);
             } else if (kind == 9) { // download arrow
                 c.drawLine(12*u, 4*u, 12*u, 15*u, paint);
@@ -476,7 +498,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v4.4");
+        ver.setText("v4.5");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -779,7 +801,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v4.4");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.5");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -875,7 +897,7 @@ public class MainActivity extends Activity {
             conn.setRequestProperty("X-YouTube-Client-Name", client[3]);
             conn.setRequestProperty("X-YouTube-Client-Version", client[1]);
             conn.setRequestProperty("Origin", "https://www.youtube.com");
-            // yt-dlp smoke test (v4.4): without the visitor-id header the
+            // yt-dlp smoke test (v4.5): without the visitor-id header the
             // player API answers LOGIN_REQUIRED and returns no formats;
             // with it, VISIONOS returns unciphered adaptive URLs that
             // download with plain GET (200) and Range (206).
@@ -995,7 +1017,7 @@ public class MainActivity extends Activity {
                 ? b.height - a.height
                 : (a.kind.equals("muxed") ? -1 : 1) - (b.kind.equals("muxed") ? -1 : 1));
             Collections.sort(audios, (a, b) -> Long.compare(b.bitrate, a.bitrate));
-            // Fewer, working options only (v4.4): curated MP4 ladder
+            // Fewer, working options only (v4.5): curated MP4 ladder
             // 1080/720/480/360 (muxed preferred at same height) + best M4A
             // audio. WebM/video-only/4K rows dropped - they were the ones
             // failing or confusing. Fall back to the tallest MP4 available
@@ -1354,7 +1376,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
-    // Chunked Range download (v4.4 root-cause fix): googlevideo returns
+    // Chunked Range download (v4.5 root-cause fix): googlevideo returns
     // 403 to a plain GET; only Range requests deliver bytes (verified:
     // plain=403, Range=206). 4MB chunks, per-chunk retry, and the byte
     // offset carries across fallback URLs so a dead source resumes on
@@ -1581,7 +1603,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.4");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.5");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1618,9 +1640,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 4.4 · open source", chevron(),
+            "About TubeMitra", "Version 4.5 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v4.4\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.5\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
