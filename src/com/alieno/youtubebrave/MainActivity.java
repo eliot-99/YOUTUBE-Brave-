@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.*;
 import android.widget.*;
 import android.graphics.Color;
@@ -194,6 +195,17 @@ public class MainActivity extends Activity {
         pullLp.setMargins(0, dp(64), 0, 0);
         // added to root below, after root exists in view hierarchy order
         root.addView(column, new FrameLayout.LayoutParams(-1, -1));
+        // Same-background rectangle over the YouTube header logo (per Gurudev):
+        // m.youtube.com header is ~54dp tall directly under our top bar, logo
+        // sits at its left. Solid #0F0F0F matches the page background exactly,
+        // so the logo is fully covered with no visible box. Fullscreen custom
+        // view is added later, so it still covers this in fullscreen.
+        View logoCover = new View(this);
+        logoCover.setBackgroundColor(0xFF0F0F0F);
+        FrameLayout.LayoutParams coverLp = new FrameLayout.LayoutParams(dp(124), dp(54));
+        coverLp.gravity = Gravity.TOP | Gravity.LEFT;
+        coverLp.setMargins(0, dp(54), 0, 0);
+        root.addView(logoCover, coverLp);
         root.addView(pullIndicator, pullLp);
         setContentView(root);
 
@@ -447,7 +459,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.2");
+        ver.setText("v3.3");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -628,6 +640,30 @@ public class MainActivity extends Activity {
         settingsOverlay = null;
     }
 
+    // Drawer background: rounded top corners only, square bottom so the sheet
+    // fills left/right/bottom with zero gap (per Gurudev).
+    private GradientDrawable sheetBackground() {
+        GradientDrawable bg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF1E1E1E, 0xFF121212});
+        float r = dp(28);
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        bg.setStroke(Math.max(1, dp(1)), 0xFF333333);
+        return bg;
+    }
+
+    // Smooth bottom-up drawer entrance: backdrop fades, sheet slides up.
+    private void presentSheet(View overlay, View scroll) {
+        overlay.setAlpha(0f);
+        overlay.animate().alpha(1f).setDuration(220).start();
+        scroll.post(() -> {
+            int h = scroll.getHeight();
+            if (h <= 0) h = Math.round(root.getHeight() * 0.6f);
+            scroll.setTranslationY(h);
+            scroll.animate().translationY(0f).setDuration(340)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+        });
+    }
+
     private LinearLayout sheetShell(String title, String subtitle) {
         closeSettings();
         FrameLayout overlay = new FrameLayout(this);
@@ -637,12 +673,8 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setPadding(dp(18), dp(18), dp(18), dp(18));
-        GradientDrawable sheetBg = new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF1E1E1E, 0xFF121212});
-        sheetBg.setCornerRadius(dp(28));
-        sheetBg.setStroke(Math.max(1, dp(1)), 0xFF333333);
-        sheet.setBackground(sheetBg);
+        sheet.setPadding(dp(18), dp(18), dp(18), dp(30));
+        sheet.setBackground(sheetBackground());
         sheet.setClickable(true);
         // grab handle
         View handle = new View(this);
@@ -674,10 +706,11 @@ public class MainActivity extends Activity {
         scroll.addView(sheet, new FrameLayout.LayoutParams(-1, -2));
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -2);
         scrollLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        scrollLp.setMargins(dp(14), dp(40), dp(14), dp(14));
+        scrollLp.setMargins(0, dp(40), 0, 0);
         overlay.addView(scroll, scrollLp);
         settingsOverlay = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        presentSheet(overlay, scroll);
         return sheet;
     }
 
@@ -724,7 +757,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.2");
+        LinearLayout sheet = sheetShell(title, "YouTube Brave v3.3");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -742,7 +775,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.2");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.3");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -776,9 +809,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About YouTube Brave", "Version 3.2 · open source", chevron(),
+            "About YouTube Brave", "Version 3.3 · open source", chevron(),
             v -> showInfo("About",
-                "YouTube Brave v3.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "YouTube Brave v3.3\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -824,12 +857,8 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout sheet = new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setPadding(dp(20), dp(20), dp(20), dp(22));
-        GradientDrawable sheetBg = new GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFF1E1E1E, 0xFF121212});
-        sheetBg.setCornerRadius(dp(28));
-        sheetBg.setStroke(Math.max(1, dp(1)), 0xFF333333);
-        sheet.setBackground(sheetBg);
+        sheet.setPadding(dp(20), dp(20), dp(20), dp(34));
+        sheet.setBackground(sheetBackground());
         sheet.setClickable(true); // taps on the sheet do not close it
 
         // Header: title + date + close
@@ -937,10 +966,11 @@ public class MainActivity extends Activity {
         scroll.addView(sheet, new FrameLayout.LayoutParams(-1, -2));
         FrameLayout.LayoutParams scrollLp = new FrameLayout.LayoutParams(-1, -2);
         scrollLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        scrollLp.setMargins(dp(14), dp(40), dp(14), dp(14));
+        scrollLp.setMargins(0, dp(40), 0, 0);
         overlay.addView(scroll, scrollLp);
         statsOverlay = overlay;
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        presentSheet(overlay, scroll);
     }
 
     private void hideSystemUi() {
