@@ -125,7 +125,6 @@ public class FilterEngine {
           "try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});" +
           "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});" +
           "document.hasFocus=function(){return true};}catch(e){}" +
-          "try{if(typeof window.__ytbBackground==='undefined')window.__ytbBackground=false;}catch(e){}" +
           "try{if(!window.__ytbPrune){window.__ytbPrune=1;" +
           "var __del=function(n,d){if(!n||typeof n!=='object'||d>6)return;delete n.adPlacements;delete n.playerAds;delete n.adSlots;delete n.adBreaks;delete n.adBreakParams;delete n.adBreakHeartbeatParams;try{if(n.auxiliaryUi&&n.auxiliaryUi.messageRenderers)delete n.auxiliaryUi.messageRenderers.enforcementMessageViewModel;}catch(e){}for(var k in n)__del(n[k],d+1);};" +
           "var __jp=JSON.parse;JSON.parse=function(x,r){var o=__jp(x,r);try{if(typeof x!=='string'||x.indexOf('adPlacements')>-1||x.indexOf('playerAds')>-1||x.indexOf('adSlots')>-1||x.indexOf('adBreak')>-1||x.indexOf('enforcementMessage')>-1)__del(o,0);}catch(e){}return o;};" +
@@ -151,22 +150,17 @@ public class FilterEngine {
           "document.addEventListener(ev,function(e){if(window.__ytbKeep||__ytbPlaying())e.stopImmediatePropagation()},true);" +
           "window.addEventListener(ev,function(e){if(window.__ytbKeep||__ytbPlaying())e.stopImmediatePropagation()},true);});" +
           // If an unwanted pause still lands while really hidden, undo it at once.
-          "document.addEventListener('click',function(e){try{var v=document.querySelector('video');" +
-          "if(v&&!v.paused){var b=e.target&&e.target.closest?e.target.closest('button,[role=\"button\"],.ytp-play-button'):null;" +
-          "var lab=b?((b.getAttribute&&b.getAttribute('aria-label'))||''):'';" +
-          "if(b&&(lab==='Pause'||(b.className&&String(b.className).indexOf('ytp-play-button')>-1)))window.__ytbPauseIntent=Date.now();}}catch(e){}},true);" +
-          "document.addEventListener('keydown',function(e){if(e.key===' '||e.key==='k')window.__ytbPauseIntent=Date.now();},true);" +
           "document.addEventListener('pause',function(e){var v=e.target;" +
           "if(v&&v.tagName==='VIDEO'&&!v.ended){" +
-          "if(window.__ytbBackground||(window.__ytbRealHidden&&window.__ytbRealHidden())){" +
+          "if(window.__ytbRealHidden&&window.__ytbRealHidden()){" +
           "if(!window.__ytbUserPause)setTimeout(function(){if(!window.__ytbUserPause&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}},60);}" +
-          "else if(window.__ytbPauseIntent&&Date.now()-window.__ytbPauseIntent<1200){window.__ytbUserPause=true;window.__ytbKeep=false;" +
+          "else{window.__ytbUserPause=true;window.__ytbKeep=false;" +
           "if(window.AndroidBridge&&AndroidBridge.userPause)AndroidBridge.userPause();}}},true);" +
           "document.addEventListener('play',function(e){if(e.target&&e.target.tagName==='VIDEO'){window.__ytbKeep=true;window.__ytbUserPause=false;" +
           "if(window.AndroidBridge&&AndroidBridge.userPlay)AndroidBridge.userPlay();}},true);" +
           "try{window.__ytbRealPause=HTMLMediaElement.prototype.pause;" +
           "HTMLMediaElement.prototype.pause=function(){" +
-          "if(!window.__ytbUserPause&&this.tagName==='VIDEO'&&(window.__ytbBackground||(window.__ytbRealHidden&&window.__ytbRealHidden())))return;" +
+          "if(!window.__ytbUserPause&&this.tagName==='VIDEO'&&window.__ytbRealHidden&&window.__ytbRealHidden())return;" +
           "return window.__ytbRealPause.apply(this,arguments)};}catch(e){}" +
           "try{if(navigator.mediaSession){var ms=navigator.mediaSession;" +
           "ms.setActionHandler('play',function(){window.__ytbUserPause=false;window.__ytbKeep=true;var v=document.querySelector('video');if(v)v.play()});" +
@@ -187,16 +181,7 @@ public class FilterEngine {
           "if(!window.__ytbAdCounted){window.__ytbAdCounted=1;blocked++;}}" +
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
           "if(v&&!v.paused&&!v.ended&&!window.__ytbUserPause)window.__ytbKeep=true;" +
-          "if(window.__ytbKeep&&!window.__ytbUserPause&&(window.__ytbBackground||(window.__ytbRealHidden&&window.__ytbRealHidden()))&&v&&v.paused&&!v.ended&&v.readyState>1)v.play();" +
-          // If a watch video has not started within 3s, reload it.
-          // Guard: max 2 reloads per video (sessionStorage), never infinite.
-          "try{var __vid=(location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||[])[1];" +
-          "if(__vid&&v&&!window.__ytbUserPause&&!window.__ytbBackground&&!(window.__ytbRealHidden&&window.__ytbRealHidden())){var __started=!v.paused&&!v.ended&&v.readyState>=2;" +
-          "if(__started||v.currentTime>0.5){window.__ytbLoadKey=__vid;window.__ytbLoadSince=0;try{sessionStorage.removeItem('__ytbRetry_'+__vid);}catch(e){}}" +
-          "else{if(window.__ytbLoadKey!==__vid){window.__ytbLoadKey=__vid;window.__ytbLoadSince=Date.now();}" +
-          "else if(window.__ytbLoadSince&&Date.now()-window.__ytbLoadSince>=3000){var __rc=0;try{__rc=parseInt(sessionStorage.getItem('__ytbRetry_'+__vid)||'0',10)||0;}catch(e){}" +
-          "window.__ytbLoadSince=0;if(__rc<2){try{sessionStorage.setItem('__ytbRetry_'+__vid,String(__rc+1));}catch(e){}location.reload();}}}}}" +
-          "else{window.__ytbLoadSince=0;}}catch(e){}" +
+          "if(window.__ytbKeep&&!window.__ytbUserPause&&window.__ytbRealHidden&&window.__ytbRealHidden()&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
           "var rm=document.querySelectorAll('" + join(remove) + "');" +
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +

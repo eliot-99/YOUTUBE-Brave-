@@ -147,7 +147,7 @@ public class PlaybackService extends Service {
         rv.setTextViewText(R.id.summary_ads, ads);
         rv.setTextViewText(R.id.summary_videos, videos);
         rv.setTextViewText(R.id.summary_top, top);
-        rv.setTextViewText(R.id.summary_version, "v3.9");
+        rv.setTextViewText(R.id.summary_version, "v4.0");
         Intent open = new Intent(this, MainActivity.class)
             .putExtra("open_stats", true)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);

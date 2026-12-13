@@ -88,8 +88,7 @@ public class MainActivity extends Activity {
                 // JS timers freeze in background, so gating on it (v3.2) meant
                 // the resume never fired after Chromium's hidden pause landed.
                 // The JS itself only plays when actually paused.
-                if (filters != null) js(filters.reassertJs());
-                js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
             }
@@ -136,7 +135,7 @@ public class MainActivity extends Activity {
             // user did not. Keep shouldPlay, ask JS to resume, and do not tell
             // the notification we paused (that desynced play/pause controls).
             if (!playing && !ended && shouldPlay && !userPaused && backgrounded) {
-                js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
                 playing = true;
@@ -256,9 +255,7 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (filters != null) v.evaluateJavascript(
-                    (backgrounded ? "window.__ytbBackground=true;" : "window.__ytbBackground=false;")
-                    + filters.injectJs(), null);
+                if (filters != null) v.evaluateJavascript(filters.injectJs(), null);
                 applyLoop();
                 CookieManager.getInstance().flush();
             }
@@ -469,7 +466,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.9");
+        ver.setText("v4.0");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -533,7 +530,6 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             if (web == null) return;
             web.onResume(); web.resumeTimers();
-            if (filters != null) js(filters.reassertJs());
             // Repeat play/pause: first evaluateJavascript can land while the
             // renderer is still waking from background and get dropped.
             if (cmd.equals("PLAY") || cmd.equals("PAUSE")) {
@@ -621,19 +617,14 @@ public class MainActivity extends Activity {
     }
 
     private void enableKeepPlaying() {
-        // Native flag is the authority for "minimised": document.hidden is
-        // spoofed and dispatchWindowVisibilityChanged(VISIBLE) defeats the
-        // real-hidden check, which let the 3s reload fire in background and
-        // kill playback (v3.7/v3.9 minimise bug). Set it even if user-paused.
-        js("window.__ytbBackground=true;");
         if (userPaused || (!shouldPlay && !videoPlaying)) return; // user paused: minimise must not resume
         shouldPlay = true;
         // Do NOT request audio focus here: Chromium holds it while playing,
-        // and stealing it on minimise is what paused the video (v3.2). Call
+        // and stealing it on minimise is what paused the video (v3.0). Call
         // pause is handled by Chromium's own focus loss + inCall() gate.
         startPlaybackService();
-        if (filters != null) js("window.__ytbBackground=true;" + filters.injectJs());
-        js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
+        if (filters != null) js(filters.injectJs());
+        js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
            "var v=document.querySelector('video');if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
         keepWebVisible();
         // Chromium's hidden-window pause can land AFTER we leave; retry.
@@ -641,7 +632,7 @@ public class MainActivity extends Activity {
             watchdog.postDelayed(() -> {
                 if (backgrounded && shouldPlay && !userPaused && !focusLost && !inCall() && web != null) {
                     keepWebVisible();
-                    js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                    js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                        "var v=document.querySelector('video');" +
                        "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
                 }
@@ -772,7 +763,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v3.9");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v4.0");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -1192,7 +1183,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.9");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v4.0");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
@@ -1229,9 +1220,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 3.9 · open source", chevron(),
+            "About TubeMitra", "Version 4.0 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v3.9\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v4.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -1440,7 +1431,6 @@ public class MainActivity extends Activity {
         super.onResume();
         backgrounded = false;
         if (web != null) { web.onResume(); web.resumeTimers();
-            web.evaluateJavascript("window.__ytbBackground=false;", null);
             if (filters != null) web.evaluateJavascript(filters.injectJs(), null); }
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) try { web.saveState(out); } catch (Exception ignored) {} }
