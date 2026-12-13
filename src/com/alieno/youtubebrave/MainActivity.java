@@ -96,8 +96,8 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         instance = this;
-        filters = new FilterEngine(this);
-        stats = new StatsStore(this);
+        try { filters = new FilterEngine(this); } catch (Exception e) { filters = null; }
+        try { stats = new StatsStore(this); } catch (Exception e) { stats = null; }
         root = new FrameLayout(this);
         root.setBackgroundColor(0xFF0F0F0F);
         LinearLayout column = new LinearLayout(this);
@@ -140,7 +140,7 @@ public class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req) {
                 String url = req.getUrl().toString().toLowerCase();
                 String host = req.getUrl().getHost() == null ? "" : req.getUrl().getHost().toLowerCase();
-                if (filters.isAd(host, url)) {
+                if (filters != null && filters.isAd(host, url)) {
                     if (stats != null) stats.addAdsBlocked(1);
                     return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 }
@@ -156,11 +156,11 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView v, String url) {
-                v.evaluateJavascript(filters.injectJs(), null);
+                if (filters != null) v.evaluateJavascript(filters.injectJs(), null);
                 CookieManager.getInstance().flush();
             }
             @Override public void onPageStarted(WebView v, String url, Bitmap f) {
-                v.evaluateJavascript(filters.injectJs(), null);
+                if (filters != null) v.evaluateJavascript(filters.injectJs(), null);
             }
         });
 
@@ -194,10 +194,12 @@ public class MainActivity extends Activity {
             mediaFilter.addAction("com.alieno.youtubebrave." + act);
         // Android 14+ (targetSdk 34) crashes with SecurityException if a runtime
         // receiver for custom actions is registered without an export flag.
-        if (Build.VERSION.SDK_INT >= 33)
-            registerReceiver(mediaReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED);
-        else
-            registerReceiver(mediaReceiver, mediaFilter);
+        try {
+            if (Build.VERSION.SDK_INT >= 33)
+                registerReceiver(mediaReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED);
+            else
+                registerReceiver(mediaReceiver, mediaFilter);
+        } catch (Exception ignored) { /* media buttons still work via direct service calls */ }
 
         String start = "https://m.youtube.com/";
         Intent in = getIntent();
@@ -282,7 +284,7 @@ public class MainActivity extends Activity {
         dot.setPadding(0, 0, dp(6), 0);
         pill.addView(dot);
         TextView ver = new TextView(this);
-        ver.setText("v1.7");
+        ver.setText("v1.8");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(13);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -346,7 +348,7 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             if (web == null) return;
             web.onResume(); web.resumeTimers();
-            js(filters.injectJs());
+            if (filters != null) js(filters.injectJs());
             switch (cmd) {
                 case "PLAY":
                     requestAudioFocus(); startPlaybackService();
@@ -446,7 +448,7 @@ public class MainActivity extends Activity {
         if (!videoPlaying) return;
         requestAudioFocus();
         startPlaybackService();
-        js(filters.injectJs());
+        if (filters != null) js(filters.injectJs());
         js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
            "var v=document.querySelector('video');if(v&&v.paused&&!v.ended)v.play();");
         if (web != null) { web.onResume(); web.resumeTimers(); }
@@ -469,7 +471,7 @@ public class MainActivity extends Activity {
                         break;
                     case 4:
                         new AlertDialog.Builder(this).setTitle("Ad-block status")
-                            .setMessage("Ad blocking is ON.\n\nThree layers are active: network requests to ad hosts are blocked, sponsored slots are removed from the page, and player ads are skipped or muted.\n\nFilter rules version " + filters.version + " (updated remotely).")
+                            .setMessage("Ad blocking is ON.\n\nThree layers are active: network requests to ad hosts are blocked, sponsored slots are removed from the page, and player ads are skipped or muted.\n\nFilter rules version " + (filters == null ? 0 : filters.version) + " (updated remotely).")
                             .setPositiveButton("Got it", null).show();
                         break;
                     case 5:
@@ -480,7 +482,7 @@ public class MainActivity extends Activity {
                         break;
                     case 6:
                         new AlertDialog.Builder(this).setTitle("About")
-                            .setMessage("YouTube Brave v1.7\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
+                            .setMessage("YouTube Brave v1.8\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
                             .setPositiveButton("Close", null).show();
                         break;
                 }
@@ -666,7 +668,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent in) {
         super.onNewIntent(in); setIntent(in);
-        if (in != null && in.getData() != null) web.loadUrl(in.getData().toString().replace("www.youtube.com","m.youtube.com"));
+        if (web != null && in != null && in.getData() != null) web.loadUrl(in.getData().toString().replace("www.youtube.com","m.youtube.com"));
     }
 
     @Override public void onUserLeaveHint() {
@@ -690,14 +692,14 @@ public class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
-        if (web != null) { web.onResume(); web.resumeTimers(); web.evaluateJavascript(filters.injectJs(), null);
+        if (web != null) { web.onResume(); web.resumeTimers(); if (filters != null) web.evaluateJavascript(filters.injectJs(), null);
             if (inPip) js(PIP_ON_JS); }
     }
-    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
+    @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) try { web.saveState(out); } catch (Exception ignored) {} }
     @Override public void onBackPressed() {
         if (statsOverlay != null) { closeStats(); return; }
-        if (customView != null) { web.getWebChromeClient().onHideCustomView(); return; }
-        if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
+        if (customView != null && web != null) { web.getWebChromeClient().onHideCustomView(); return; }
+        if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
     @Override protected void onDestroy() {
         if (instance == this) instance = null;

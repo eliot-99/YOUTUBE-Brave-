@@ -23,13 +23,20 @@ public class StatsStore {
 
     public StatsStore(Context ctx) {
         prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        dayKey = prefs.getString("day", todayKey());
-        adsToday = prefs.getLong("adsToday", 0);
-        adsTotal = prefs.getLong("adsTotal", 0);
-        watchTodayMs = prefs.getLong("watchTodayMs", 0);
-        watchTotalMs = prefs.getLong("watchTotalMs", 0);
-        videosToday = prefs.getInt("videosToday", 0);
-        rolloverIfNeeded();
+        dayKey = todayKey();
+        try {
+            dayKey = prefs.getString("day", todayKey());
+            adsToday = prefs.getLong("adsToday", 0);
+            adsTotal = prefs.getLong("adsTotal", 0);
+            watchTodayMs = prefs.getLong("watchTodayMs", 0);
+            watchTotalMs = prefs.getLong("watchTotalMs", 0);
+            videosToday = prefs.getInt("videosToday", 0);
+        } catch (Exception e) {
+            // Corrupt/wrong-typed prefs: reset stats, never crash the app.
+            try { prefs.edit().clear().apply(); } catch (Exception ignored) {}
+            dayKey = todayKey(); adsToday = adsTotal = watchTodayMs = watchTotalMs = 0; videosToday = 0;
+        }
+        try { rolloverIfNeeded(); } catch (Exception ignored) {}
     }
 
     public static String todayKey() {

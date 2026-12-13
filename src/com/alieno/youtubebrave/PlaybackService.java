@@ -33,10 +33,12 @@ public class PlaybackService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YouTubeBrave:playback");
-        wake.setReferenceCounted(false);
-        wake.acquire();
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YouTubeBrave:playback");
+            wake.setReferenceCounted(false);
+            wake.acquire();
+        } catch (Exception ignored) {}
         session = new MediaSession(this, "YouTubeBrave");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { command("PLAY", -1); setState(true, positionMs); refreshNotification(); }
@@ -48,16 +50,28 @@ public class PlaybackService extends Service {
             @Override public void onRewind() { command("RW", -1); }
             @Override public void onStop() { command("PAUSE", -1); setState(false, positionMs); refreshNotification(); }
         });
-        updateMetadata();
-        setState(true, 0);
-        session.setActive(true);
-        if (Build.VERSION.SDK_INT >= 29)
-            startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        else
-            startForeground(1, buildNotification());
+        try { updateMetadata(); setState(true, 0); session.setActive(true); }
+        catch (Exception ignored) {}
+        // Must reach startForeground quickly or Android kills the app.
+        try {
+            if (Build.VERSION.SDK_INT >= 29)
+                startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else
+                startForeground(1, buildNotification());
+        } catch (Exception e) {
+            try {
+                Notification n = new Notification.Builder(this, "playback")
+                    .setContentTitle("YouTube Brave")
+                    .setSmallIcon(android.R.drawable.ic_media_play).build();
+                if (Build.VERSION.SDK_INT >= 29)
+                    startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                else startForeground(1, n);
+            } catch (Exception ignored) { stopSelf(); }
+        }
     }
 
     private void setState(boolean isPlaying, long posMs) {
+        if (session == null) return;
         playing = isPlaying;
         positionMs = Math.max(0, posMs);
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
@@ -104,12 +118,13 @@ public class PlaybackService extends Service {
             .addAction(android.R.drawable.ic_media_next, "Next",
                        serviceAction("com.alieno.youtubebrave.NEXT", 5))
             .setStyle(new Notification.MediaStyle()
-                .setMediaSession(session.getSessionToken())
+                .setMediaSession(session == null ? null : session.getSessionToken())
                 .setShowActionsInCompactView(0, 1, 2))
             .build();
     }
 
     private void updateMetadata() {
+        if (session == null) return;
         MediaMetadata.Builder b = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, mediaTitle)
             .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, mediaTitle)

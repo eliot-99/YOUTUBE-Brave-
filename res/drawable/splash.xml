@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Bitmap src must be a real PNG. @mipmap/ic_launcher is an adaptive-icon
+     XML on API 26+, and inflating it as a bitmap crashes on launch. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@android:color/black"/>
-    <item><bitmap android:src="@mipmap/ic_launcher" android:gravity="center"/></item>
+    <item android:width="120dp" android:height="120dp" android:gravity="center">
+        <bitmap android:src="@drawable/splash_icon" android:gravity="fill"/>
+    </item>
 </layer-list>

@@ -33,9 +33,11 @@ public class FilterEngine {
       "\".ytp-ad-skip-button-modern\",\".ytp-ad-overlay-close-button\"]}";
 
     public FilterEngine(Context ctx) {
-        String cached = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("json", null);
-        if (!apply(cached)) apply(BUILTIN);
-        refresh(ctx);
+        try {
+            String cached = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("json", null);
+            if (!apply(cached)) apply(BUILTIN);
+        } catch (Exception e) { apply(BUILTIN); }
+        try { refresh(ctx); } catch (Exception ignored) {}
     }
     private List<String> arr(JSONObject o, String k) throws Exception {
         List<String> out = new ArrayList<>();
