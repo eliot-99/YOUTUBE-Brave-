@@ -102,16 +102,24 @@ public class FilterEngine {
         return sb.toString();
     }
     public String injectJs() {
-        return "(function(){try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});" +
+        return "(function(){try{if(!window.__ytbRealHidden){var d=Object.getOwnPropertyDescriptor(Document.prototype,'hidden');" +
+          "window.__ytbRealHidden=d&&d.get?function(){try{return d.get.call(document)}catch(e){return false}}:function(){return false};}}catch(e){}" +
+          "try{Object.defineProperty(document,'hidden',{get:function(){return false},configurable:true});" +
           "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible'},configurable:true});" +
           "document.hasFocus=function(){return true};}catch(e){}" +
           "if(window.__ytb)return;window.__ytb=1;window.__ytbKeep=false;window.__ytbUserPause=false;" +
+          "var __ytbPlaying=function(){var v=document.querySelector('video');return !!(v&&!v.paused&&!v.ended)};" +
           "['visibilitychange','pagehide','blur'].forEach(function(ev){" +
-          "document.addEventListener(ev,function(e){if(window.__ytbKeep)e.stopImmediatePropagation()},true);" +
-          "window.addEventListener(ev,function(e){if(window.__ytbKeep)e.stopImmediatePropagation()},true);});" +
+          "document.addEventListener(ev,function(e){if(window.__ytbKeep||__ytbPlaying())e.stopImmediatePropagation()},true);" +
+          "window.addEventListener(ev,function(e){if(window.__ytbKeep||__ytbPlaying())e.stopImmediatePropagation()},true);});" +
+          // If an unwanted pause still lands while really hidden, undo it at once.
+          "document.addEventListener('pause',function(e){var v=e.target;" +
+          "if(v&&v.tagName==='VIDEO'&&!window.__ytbUserPause&&window.__ytbRealHidden&&window.__ytbRealHidden()&&!v.ended){" +
+          "setTimeout(function(){if(!window.__ytbUserPause&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}},60);}},true);" +
+          "document.addEventListener('play',function(e){if(e.target&&e.target.tagName==='VIDEO'){window.__ytbKeep=true;window.__ytbUserPause=false;}},true);" +
           "try{window.__ytbRealPause=HTMLMediaElement.prototype.pause;" +
           "HTMLMediaElement.prototype.pause=function(){" +
-          "if(window.__ytbKeep&&!window.__ytbUserPause&&this.tagName==='VIDEO')return;" +
+          "if(!window.__ytbUserPause&&this.tagName==='VIDEO'&&window.__ytbRealHidden&&window.__ytbRealHidden())return;" +
           "return window.__ytbRealPause.apply(this,arguments)};}catch(e){}" +
           "try{if(navigator.mediaSession){var ms=navigator.mediaSession;" +
           "ms.setActionHandler('play',function(){window.__ytbUserPause=false;window.__ytbKeep=true;var v=document.querySelector('video');if(v)v.play()});" +
@@ -130,12 +138,13 @@ public class FilterEngine {
           "if(player&&player.classList.contains('ad-showing')&&v){v.muted=true;v.playbackRate=16;" +
           "if(!window.__ytbAdCounted){window.__ytbAdCounted=1;blocked++;}}" +
           "else{window.__ytbAdCounted=0;if(v&&v.playbackRate>2){v.playbackRate=1;v.muted=false;}}" +
+          "if(v&&!v.paused&&!v.ended&&!window.__ytbUserPause)window.__ytbKeep=true;" +
           "if(window.__ytbKeep&&!window.__ytbUserPause&&v&&v.paused&&!v.ended&&v.readyState>2)v.play();" +
           "var rm=document.querySelectorAll('" + join(remove) + "');" +
           "if(rm.length){rm.forEach(function(el){el.remove()});blocked+=rm.length;}" +
           "if(blocked&&window.AndroidBridge&&AndroidBridge.addAdsBlocked)AndroidBridge.addAdsBlocked(blocked);" +
           "if(window.AndroidBridge&&v){AndroidBridge.setPlaying(!v.paused&&!v.ended);" +
-          "if(AndroidBridge.setPlayback)AndroidBridge.setPlayback(!v.paused&&!v.ended,Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0);}" +
+          "if(AndroidBridge.setPlayback)AndroidBridge.setPlayback(!v.paused&&!v.ended,Math.round((v.currentTime||0)*1000),isFinite(v.duration)?Math.round(v.duration*1000):0,!!v.ended);}" +
           "try{var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||location.href.match(/youtu.be\\/([A-Za-z0-9_-]{6,})/);" +
           "if(m&&window.AndroidBridge&&AndroidBridge.setMedia){" +
           "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +

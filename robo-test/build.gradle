@@ -1,0 +1,13 @@
+plugins { id 'java' }
+repositories { mavenCentral(); google() }
+dependencies {
+  implementation files(System.getProperty('user.home') + '/workspace/tools/android-build/sdk/platforms/android-34/android.jar')
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.robolectric:robolectric:4.14.1'
+}
+sourceSets {
+  main { java { srcDirs = ['../src'] } }
+  test { java { srcDirs = ['src/test/java'] } }
+}
+test { systemProperty 'robolectric.dependency.repo.id', 'central'
+       systemProperty 'robolectric.dependency.repo.url', 'https://repo1.maven.org/maven2' }

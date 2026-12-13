@@ -12,6 +12,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 
 public class PlaybackService extends Service {
+    // Direct reference: background startService() is illegal on Android 8+,
+    // so the activity talks to the running service directly, no intents.
+    static volatile PlaybackService instance;
+    private final Handler main = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wake;
     private MediaSession session;
     private String mediaTitle = "YouTube Brave";
@@ -31,8 +35,38 @@ public class PlaybackService extends Service {
                 .setPackage(getPackageName()).putExtra("pos", pos));
     }
 
+    public void updateState(final boolean p, final long pos, final long dur) {
+        main.post(() -> {
+            boolean changed = p != playing;
+            if (dur > 0 && dur != durationMs) { durationMs = dur; updateMetadata(); }
+            setState(p, pos);
+            if (changed) refreshNotification();
+        });
+    }
+
+    public void updateMedia(final String title, final String vid) {
+        main.post(() -> {
+            if (title != null && !title.isEmpty()) mediaTitle = title;
+            positionMs = 0;
+            updateMetadata(); refreshNotification();
+            if (vid != null && !vid.isEmpty()) new Thread(() -> {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(
+                        "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg").openConnection();
+                    c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                    Bitmap bmp = BitmapFactory.decodeStream(c.getInputStream());
+                    if (bmp != null) {
+                        artwork = bmp;
+                        main.post(() -> { updateMetadata(); refreshNotification(); });
+                    }
+                } catch (Exception ignored) {}
+            }).start();
+        });
+    }
+
     @Override public void onCreate() {
         super.onCreate();
+        instance = this;
         try {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "YouTubeBrave:playback");
@@ -50,6 +84,9 @@ public class PlaybackService extends Service {
             @Override public void onRewind() { command("RW", -1); }
             @Override public void onStop() { command("PAUSE", -1); setState(false, positionMs); refreshNotification(); }
         });
+        try {
+            session.setMediaButtonReceiver(serviceAction("com.alieno.youtubebrave.MEDIA_BUTTON", 6));
+        } catch (Exception ignored) {}
         try { updateMetadata(); setState(true, 0); session.setActive(true); }
         catch (Exception ignored) {}
         // Must reach startForeground quickly or Android kills the app.
@@ -147,31 +184,26 @@ public class PlaybackService extends Service {
         if (i != null && i.getAction() != null) {
             String a = i.getAction();
             if (a.equals("com.alieno.youtubebrave.UPDATE_MEDIA")) {
-                String t = i.getStringExtra("title");
-                final String vid = i.getStringExtra("videoId");
-                if (t != null && !t.isEmpty()) mediaTitle = t;
-                positionMs = 0;
-                updateMetadata(); refreshNotification();
-                if (vid != null && !vid.isEmpty()) new Thread(() -> {
-                    try {
-                        HttpURLConnection c = (HttpURLConnection) new URL(
-                            "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg").openConnection();
-                        c.setConnectTimeout(8000); c.setReadTimeout(8000);
-                        Bitmap bmp = BitmapFactory.decodeStream(c.getInputStream());
-                        if (bmp != null) {
-                            artwork = bmp;
-                            new Handler(Looper.getMainLooper()).post(() -> { updateMetadata(); refreshNotification(); });
-                        }
-                    } catch (Exception ignored) {}
-                }).start();
+                updateMedia(i.getStringExtra("title"), i.getStringExtra("videoId"));
             } else if (a.equals("com.alieno.youtubebrave.UPDATE_STATE")) {
-                boolean p = i.getBooleanExtra("playing", playing);
-                long pos = i.getLongExtra("pos", positionMs);
-                long dur = i.getLongExtra("dur", 0);
-                boolean changed = p != playing;
-                if (dur > 0 && dur != durationMs) { durationMs = dur; updateMetadata(); }
-                setState(p, pos);
-                if (changed) refreshNotification();
+                updateState(i.getBooleanExtra("playing", playing),
+                            i.getLongExtra("pos", positionMs), i.getLongExtra("dur", 0));
+            } else if (a.equals("com.alieno.youtubebrave.MEDIA_BUTTON")) {
+                android.view.KeyEvent ke = i.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                if (ke != null && ke.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                    switch (ke.getKeyCode()) {
+                        case android.view.KeyEvent.KEYCODE_MEDIA_PLAY:
+                            command("PLAY", -1); setState(true, positionMs); refreshNotification(); break;
+                        case android.view.KeyEvent.KEYCODE_MEDIA_PAUSE:
+                            command("PAUSE", -1); setState(false, positionMs); refreshNotification(); break;
+                        case android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                            if (playing) { command("PAUSE", -1); setState(false, positionMs); }
+                            else { command("PLAY", -1); setState(true, positionMs); }
+                            refreshNotification(); break;
+                        case android.view.KeyEvent.KEYCODE_MEDIA_NEXT: command("NEXT", -1); break;
+                        case android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS: command("PREV", -1); break;
+                    }
+                }
             } else if (a.startsWith("com.alieno.youtubebrave.")) {
                 // Notification action buttons arrive here as service intents.
                 String cmd = a.substring("com.alieno.youtubebrave.".length());
@@ -185,6 +217,7 @@ public class PlaybackService extends Service {
     }
 
     @Override public void onDestroy() {
+        if (instance == this) instance = null;
         if (wake != null && wake.isHeld()) wake.release();
         if (session != null) { session.setActive(false); session.release(); }
         super.onDestroy();

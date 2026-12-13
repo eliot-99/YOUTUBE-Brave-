@@ -40,6 +40,26 @@ public class MainActivity extends Activity {
     private View customView;
     private WebChromeClient.CustomViewCallback customCb;
     private volatile boolean videoPlaying = false;
+    // shouldPlay = user wants playback (playing, or pressed Play). It survives
+    // minimise: an unwanted background pause must never clear it, only an
+    // explicit user pause (in-page or notification) or video end does.
+    private volatile boolean shouldPlay = false;
+    private volatile boolean userPaused = false;
+    private volatile boolean backgrounded = false;
+    private final Handler watchdog = new Handler(Looper.getMainLooper());
+    private final Runnable watchdogTick = new Runnable() {
+        @Override public void run() {
+            // Native watchdog: JS timers can be throttled/frozen in background,
+            // the main looper cannot (foreground service keeps the process).
+            if (shouldPlay && !userPaused && (backgrounded || inPip) && web != null) {
+                web.onResume(); web.resumeTimers();
+                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                   "var v=document.querySelector('video');" +
+                   "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
+            }
+            watchdog.postDelayed(this, 1500);
+        }
+    };
     private FilterEngine filters;
     private StatsStore stats;
     private long lastWatchTick = 0;
@@ -52,11 +72,29 @@ public class MainActivity extends Activity {
     };
 
     public class Bridge {
-        @JavascriptInterface public void setPlaying(boolean p) { videoPlaying = p; }
+        @JavascriptInterface public void setPlaying(boolean p) {
+            videoPlaying = p;
+            if (p) { shouldPlay = true; userPaused = false; }
+            else if (!backgrounded && !inPip) shouldPlay = false;
+        }
         @JavascriptInterface public void addAdsBlocked(int n) { if (stats != null) stats.addAdsBlocked(n); }
         private long lastStateSent = 0; private boolean lastPlaying = false;
         @JavascriptInterface public void setPlayback(boolean playing, long posMs, long durMs) {
+            setPlayback(playing, posMs, durMs, false);
+        }
+        @JavascriptInterface public void setPlayback(boolean playing, long posMs, long durMs, boolean ended) {
+            // Unwanted pause while minimised: YouTube/Chromium paused us, the
+            // user did not. Keep shouldPlay, ask JS to resume, and do not tell
+            // the notification we paused (that desynced play/pause controls).
+            if (!playing && !ended && shouldPlay && !userPaused && (backgrounded || inPip)) {
+                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                   "var v=document.querySelector('video');" +
+                   "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
+                playing = true;
+            }
             videoPlaying = playing;
+            if (playing) { shouldPlay = true; userPaused = false; }
+            else if (ended || (!backgrounded && !inPip)) shouldPlay = false;
             // Watch/listen time: JS ticks every 400ms while a video element exists.
             long tickNow = System.currentTimeMillis();
             if (playing && stats != null && lastWatchTick > 0) {
@@ -67,12 +105,12 @@ public class MainActivity extends Activity {
             long now = System.currentTimeMillis();
             if (playing == lastPlaying && now - lastStateSent < 4000) return;
             lastPlaying = playing; lastStateSent = now;
-            try {
-                Intent i = new Intent(MainActivity.this, PlaybackService.class);
-                i.setAction("com.alieno.youtubebrave.UPDATE_STATE");
-                i.putExtra("playing", playing); i.putExtra("pos", posMs); i.putExtra("dur", durMs);
-                startService(i);
-            } catch (Exception ignored) {}
+            // Direct call, no intent: startService() from background throws
+            // IllegalStateException on Android 8+, so state updates silently
+            // never reached the service while minimised (stale notification).
+            PlaybackService svc = PlaybackService.instance;
+            if (svc != null) svc.updateState(playing, posMs, durMs);
+            else startPlaybackService();
         }
         @JavascriptInterface public void setMedia(final String title, final String videoId) {
             if (title == null || videoId == null || videoId.isEmpty()) return;
@@ -80,12 +118,9 @@ public class MainActivity extends Activity {
             boolean newVideo = !videoId.equals(lastVideoId);
             lastVideoId = videoId; lastTitle = title;
             if (newVideo && stats != null) stats.addVideo();
-            try {
-                Intent i = new Intent(MainActivity.this, PlaybackService.class);
-                i.setAction("com.alieno.youtubebrave.UPDATE_MEDIA");
-                i.putExtra("title", title); i.putExtra("videoId", videoId);
-                startService(i);
-            } catch (Exception ignored) {}
+            PlaybackService svc = PlaybackService.instance;
+            if (svc != null) svc.updateMedia(title, videoId);
+            else startPlaybackService();
         }
     }
     static volatile MainActivity instance;
@@ -211,6 +246,7 @@ public class MainActivity extends Activity {
         }
         if (b != null) web.restoreState(b); else web.loadUrl(start);
         startPlaybackService();
+        watchdog.postDelayed(watchdogTick, 1500);
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -286,7 +322,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v1.9");
+        ver.setText("v2.0");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -348,17 +384,30 @@ public class MainActivity extends Activity {
 
     // Lock screen / notification controls land here directly (no broadcast hop).
     void mediaCommand(final String cmd, final long posMs) {
+        if (cmd.equals("PLAY") || cmd.equals("NEXT") || cmd.equals("PREV")) {
+            shouldPlay = true; userPaused = false;
+        } else if (cmd.equals("PAUSE")) {
+            shouldPlay = false; userPaused = true;
+        }
         runOnUiThread(() -> {
             if (web == null) return;
             web.onResume(); web.resumeTimers();
             if (filters != null) js(filters.injectJs());
+            // Repeat play/pause: first evaluateJavascript can land while the
+            // renderer is still waking from background and get dropped.
+            if (cmd.equals("PLAY") || cmd.equals("PAUSE")) {
+                final String again = cmd.equals("PLAY")
+                    ? "window.__ytbUserPause=false;window.__ytbKeep=true;var v=document.querySelector('video');if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}"
+                    : "window.__ytbUserPause=true;window.__ytbKeep=false;var v=document.querySelector('video');if(v&&!v.paused){if(window.__ytbRealPause)window.__ytbRealPause.call(v);else v.pause();}";
+                watchdog.postDelayed(() -> { if (web != null) { web.onResume(); web.resumeTimers(); js(again); } }, 450);
+                watchdog.postDelayed(() -> { if (web != null) { web.onResume(); web.resumeTimers(); js(again); } }, 1300);
+            }
             switch (cmd) {
                 case "PLAY":
                     requestAudioFocus(); startPlaybackService();
                     js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
                        "var __p=function(){var v=document.querySelector('video');" +
-                       "if(v&&v.paused){var r=v.play();if(r&&r.catch)r.catch(function(){});" +
-                       "var b=document.querySelector('.ytp-play-button');if(b&&v.paused)b.click();}};" +
+                       "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}};" +
                        "__p();setTimeout(__p,350);setTimeout(__p,1000);");
                     break;
                 case "PAUSE":
@@ -448,7 +497,8 @@ public class MainActivity extends Activity {
 
     // Background keep-alive: YouTube visibility dekhlei pause kore, tai pause() patch + watchdog
     private void enableKeepPlaying() {
-        if (!videoPlaying) return;
+        if (!shouldPlay && !videoPlaying) return;
+        shouldPlay = true; userPaused = false;
         requestAudioFocus();
         startPlaybackService();
         if (filters != null) js(filters.injectJs());
@@ -485,7 +535,7 @@ public class MainActivity extends Activity {
                         break;
                     case 6:
                         new AlertDialog.Builder(this).setTitle("About")
-                            .setMessage("YouTube Brave v1.9\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
+                            .setMessage("YouTube Brave v2.0\n\nAn unofficial, open-source Android app for YouTube only: ad blocking, background play, and picture-in-picture.\n\nNot affiliated with YouTube, Google, or Brave Software.")
                             .setPositiveButton("Close", null).show();
                         break;
                 }
@@ -682,6 +732,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        backgrounded = true;
         if (stats != null) stats.flush(true);
         // Pause howar agei keep-alive bosao, nahole YouTube agei pause kore dey
         enableKeepPlaying();
@@ -689,12 +740,14 @@ public class MainActivity extends Activity {
         if (web != null) { web.onResume(); web.resumeTimers(); }
     }
     @Override protected void onStop() {
+        backgrounded = true;
         enableKeepPlaying();
         super.onStop();
         if (web != null) { web.onResume(); web.resumeTimers(); }
     }
     @Override protected void onResume() {
         super.onResume();
+        backgrounded = false;
         if (web != null) { web.onResume(); web.resumeTimers(); if (filters != null) web.evaluateJavascript(filters.injectJs(), null);
             if (inPip) js(PIP_ON_JS); }
     }
@@ -705,6 +758,7 @@ public class MainActivity extends Activity {
         if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true);
     }
     @Override protected void onDestroy() {
+        watchdog.removeCallbacks(watchdogTick);
         if (instance == this) instance = null;
         if (stats != null) stats.flush(true);
         try { unregisterReceiver(mediaReceiver); } catch (Exception ignored) {}
