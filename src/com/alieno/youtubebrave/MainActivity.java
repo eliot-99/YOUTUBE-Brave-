@@ -16,6 +16,10 @@ import android.graphics.Rect;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
+import android.provider.MediaStore;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.Canvas;
@@ -85,7 +89,7 @@ public class MainActivity extends Activity {
                 // the resume never fired after Chromium's hidden pause landed.
                 // The JS itself only plays when actually paused.
                 if (filters != null) js(filters.reassertJs());
-                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended&&v.readyState>1){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
             }
@@ -117,7 +121,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void userPlay() { userPaused = false; shouldPlay = true; }
         @JavascriptInterface public void addAdsBlocked(int n) { if (stats != null) stats.addAdsBlocked(n); }
         @JavascriptInterface public void onDownloadInfo(String videoId, String title, String apiKey) {
-            runOnUiThread(() -> fetchDownloadFormats(videoId, title, apiKey));
+            runOnUiThread(() -> fetchDownloadFormats(videoId, title, apiKey, "", "", 0));
+        }
+        @JavascriptInterface public void onDownloadInfo(String videoId, String title, String apiKey,
+                String streamingJson, String visitorData, int sts) {
+            runOnUiThread(() -> fetchDownloadFormats(videoId, title, apiKey, streamingJson, visitorData, sts));
         }
         private long lastStateSent = 0; private boolean lastPlaying = false;
         @JavascriptInterface public void setPlayback(boolean playing, long posMs, long durMs) {
@@ -128,7 +136,7 @@ public class MainActivity extends Activity {
             // user did not. Keep shouldPlay, ask JS to resume, and do not tell
             // the notification we paused (that desynced play/pause controls).
             if (!playing && !ended && shouldPlay && !userPaused && backgrounded) {
-                js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
                    "var v=document.querySelector('video');" +
                    "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
                 playing = true;
@@ -248,7 +256,9 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (filters != null) v.evaluateJavascript(filters.reassertJs(), null);
+                if (filters != null) v.evaluateJavascript(
+                    (backgrounded ? "window.__ytbBackground=true;" : "window.__ytbBackground=false;")
+                    + filters.injectJs(), null);
                 applyLoop();
                 CookieManager.getInstance().flush();
             }
@@ -459,7 +469,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v3.8");
+        ver.setText("v3.9");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -611,14 +621,19 @@ public class MainActivity extends Activity {
     }
 
     private void enableKeepPlaying() {
+        // Native flag is the authority for "minimised": document.hidden is
+        // spoofed and dispatchWindowVisibilityChanged(VISIBLE) defeats the
+        // real-hidden check, which let the 3s reload fire in background and
+        // kill playback (v3.7/v3.9 minimise bug). Set it even if user-paused.
+        js("window.__ytbBackground=true;");
         if (userPaused || (!shouldPlay && !videoPlaying)) return; // user paused: minimise must not resume
         shouldPlay = true;
         // Do NOT request audio focus here: Chromium holds it while playing,
         // and stealing it on minimise is what paused the video (v3.2). Call
         // pause is handled by Chromium's own focus loss + inCall() gate.
         startPlaybackService();
-        if (filters != null) js(filters.injectJs());
-        js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+        if (filters != null) js("window.__ytbBackground=true;" + filters.injectJs());
+        js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
            "var v=document.querySelector('video');if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
         keepWebVisible();
         // Chromium's hidden-window pause can land AFTER we leave; retry.
@@ -626,7 +641,7 @@ public class MainActivity extends Activity {
             watchdog.postDelayed(() -> {
                 if (backgrounded && shouldPlay && !userPaused && !focusLost && !inCall() && web != null) {
                     keepWebVisible();
-                    js("window.__ytbUserPause=false;window.__ytbKeep=true;" +
+                    js("window.__ytbBackground=true;window.__ytbUserPause=false;window.__ytbKeep=true;" +
                        "var v=document.querySelector('video');" +
                        "if(v&&v.paused&&!v.ended){var r=v.play();if(r&&r.catch)r.catch(function(){});}");
                 }
@@ -757,7 +772,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = sheetShell(title, "TubeMitra v3.8");
+        LinearLayout sheet = sheetShell(title, "TubeMitra v3.9");
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -798,129 +813,391 @@ public class MainActivity extends Activity {
     // (yt-dlp itself is a Python program and cannot run inside this APK;
     // this uses the same player endpoint yt-dlp uses, natively in Java.)
     private static class DlFormat {
-        String label, url, ext; long size; boolean hasAudio;
+        String label, ext, kind; // kind: muxed | video | audio
+        long size, bitrate; int height; boolean hasAudio, mergeAudio;
+        final List<String> urls = new ArrayList<>();       // fallback sources
+        final List<String> audioUrls = new ArrayList<>();  // for mux merge
     }
     private void startDownloadPicker() {
         if (web == null) return;
         Toast.makeText(this, "Fetching resolutions...", Toast.LENGTH_SHORT).show();
+        // First jugar: the page's own player response (logged-in WebView
+        // session) already carries streamingData; clients below add sources.
         js("(function(){try{var m=location.href.match(/[?&]v=([A-Za-z0-9_-]{6,})/)||location.pathname.match(/\\/(?:shorts|live)\\/([A-Za-z0-9_-]{6,})/);" +
-           "var k='';try{k=(window.ytcfg&&ytcfg.get&&ytcfg.get('INNERTUBE_API_KEY'))||'';}catch(e){}" +
+           "var k='',vd='',sts=0,sd='';" +
+           "try{k=(window.ytcfg&&ytcfg.get&&ytcfg.get('INNERTUBE_API_KEY'))||'';" +
+           "vd=(window.ytcfg&&ytcfg.get&&ytcfg.get('VISITOR_DATA'))||'';" +
+           "sts=(window.ytcfg&&ytcfg.get&&ytcfg.get('STS'))||0;}catch(e){}" +
+           "try{if(window.ytInitialPlayerResponse&&ytInitialPlayerResponse.streamingData)" +
+           "sd=JSON.stringify(ytInitialPlayerResponse.streamingData);}catch(e){}" +
            "var t=(document.title||'').replace(/\\s*-\\s*YouTube\\s*$/,'').trim();" +
-           "AndroidBridge.onDownloadInfo(m?m[1]:'',t,k);}catch(e){AndroidBridge.onDownloadInfo('','','');}})();");
+           "AndroidBridge.onDownloadInfo(m?m[1]:'',t,k,sd,vd,sts|0);}catch(e){AndroidBridge.onDownloadInfo('','','','', '',0);}})();");
     }
-    private void fetchDownloadFormats(final String videoId, final String title, final String apiKey) {
+
+    // Multiple jugar: try several Innertube clients (the same fallback chain
+    // yt-dlp uses). Each client that answers adds its URLs as extra sources
+    // for the same resolution, so a 403/expired link falls through to the
+    // next source instead of failing the download.
+    private JSONObject fetchPlayer(String videoId, String key, String[] client, String visitorData, int sts) {
+        try {
+            JSONObject c = new JSONObject()
+                .put("clientName", client[0]).put("clientVersion", client[1])
+                .put("hl", "en").put("gl", "IN");
+            if (client[0].equals("ANDROID")) c.put("androidSdkVersion", 30).put("osName", "Android").put("osVersion", "11");
+            if (client[0].equals("IOS")) c.put("deviceMake", "Apple").put("deviceModel", "iPhone16,2")
+                .put("osName", "iPhone").put("osVersion", "18.3.2.22D82");
+            if (client[0].equals("ANDROID_VR")) c.put("androidSdkVersion", 32)
+                .put("deviceMake", "Oculus").put("deviceModel", "Quest 3").put("osName", "Android").put("osVersion", "12L");
+            if (visitorData != null && !visitorData.isEmpty()) c.put("visitorData", visitorData);
+            JSONObject body = new JSONObject()
+                .put("context", new JSONObject().put("client", c))
+                .put("videoId", videoId).put("contentCheckOk", true).put("racyCheckOk", true);
+            if (sts > 0) body.put("playbackContext", new JSONObject().put(
+                "contentPlaybackContext", new JSONObject().put("signatureTimestamp", sts)));
+            if (client[0].equals("TVHTML5_SIMPLY_EMBEDDED_PLAYER"))
+                body.getJSONObject("context").put("thirdParty",
+                    new JSONObject().put("embedUrl", "https://www.youtube.com/"));
+            HttpURLConnection conn = (HttpURLConnection) new URL(
+                "https://www.youtube.com/youtubei/v1/player?key=" + key + "&prettyPrint=false").openConnection();
+            conn.setRequestMethod("POST"); conn.setConnectTimeout(10000); conn.setReadTimeout(10000);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", client[2]);
+            conn.setRequestProperty("X-YouTube-Client-Name", client[3]);
+            conn.setRequestProperty("X-YouTube-Client-Version", client[1]);
+            conn.setDoOutput(true);
+            OutputStream os = conn.getOutputStream();
+            os.write(body.toString().getBytes(StandardCharsets.UTF_8)); os.close();
+            if (conn.getResponseCode() != 200) return null;
+            BufferedReader r = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(); String line;
+            while ((line = r.readLine()) != null) sb.append(line);
+            JSONObject root = new JSONObject(sb.toString());
+            JSONObject ps = root.optJSONObject("playabilityStatus");
+            if (ps != null && !"OK".equals(ps.optString("status", "OK"))
+                    && root.optJSONObject("streamingData") == null) return null;
+            return root.optJSONObject("streamingData");
+        } catch (Exception e) { return null; }
+    }
+
+    private void collectFormats(JSONObject sd, Map<String, DlFormat> byKey) {
+        JSONArray muxed = sd.optJSONArray("formats");
+        if (muxed != null) for (int i = 0; i < muxed.length(); i++) {
+            JSONObject f = muxed.optJSONObject(i);
+            if (f == null || !f.has("url")) continue;
+            String mime = f.optString("mimeType", "");
+            String ext = mime.contains("webm") ? "webm" : "mp4";
+            int h = f.optInt("height", 0); if (h <= 0) continue;
+            String k = "muxed|" + h + "|" + ext;
+            DlFormat d = byKey.get(k);
+            if (d == null) { d = new DlFormat(); d.kind = "muxed"; d.hasAudio = true;
+                d.ext = ext; d.height = h; byKey.put(k, d); }
+            if (!d.urls.contains(f.optString("url"))) d.urls.add(f.optString("url"));
+            if (d.size == 0) d.size = f.optLong("contentLength", 0);
+        }
+        JSONArray ad = sd.optJSONArray("adaptiveFormats");
+        if (ad != null) for (int i = 0; i < ad.length(); i++) {
+            JSONObject f = ad.optJSONObject(i);
+            if (f == null || !f.has("url")) continue;
+            String mime = f.optString("mimeType", "");
+            if (mime.startsWith("audio/")) {
+                String ext = mime.contains("webm") ? "webm" : "m4a";
+                long br = f.optLong("bitrate", 0);
+                long bucket = Math.max(1, Math.round(br / 32000.0));
+                String k = "audio|" + ext + "|" + bucket;
+                DlFormat d = byKey.get(k);
+                if (d == null) { d = new DlFormat(); d.kind = "audio"; d.hasAudio = true;
+                    d.ext = ext; d.bitrate = br; byKey.put(k, d); }
+                if (br > d.bitrate) d.bitrate = br;
+                if (!d.urls.contains(f.optString("url"))) d.urls.add(f.optString("url"));
+                if (d.size == 0) d.size = f.optLong("contentLength", 0);
+                continue;
+            }
+            if (!mime.startsWith("video/")) continue;
+            boolean avc = mime.contains("avc1");
+            String ext = mime.contains("webm") ? "webm" : "mp4";
+            if (ext.equals("mp4") && !avc) continue; // av01 mp4 won't mux/play everywhere
+            int h = f.optInt("height", 0); if (h <= 0) continue;
+            String k = "video|" + h + "|" + ext;
+            DlFormat d = byKey.get(k);
+            if (d == null) { d = new DlFormat(); d.kind = "video"; d.hasAudio = false;
+                d.ext = ext; d.height = h; byKey.put(k, d); }
+            if (!d.urls.contains(f.optString("url"))) d.urls.add(f.optString("url"));
+            if (d.size == 0) d.size = f.optLong("contentLength", 0);
+        }
+    }
+
+    private void fetchDownloadFormats(final String videoId, final String title, final String apiKey,
+            final String streamingJson, final String visitorData, final int sts) {
         if (videoId == null || videoId.isEmpty()) {
             Toast.makeText(this, "Open a video first, then Download", Toast.LENGTH_LONG).show(); return;
         }
         new Thread(() -> {
-            try {
-                String key = (apiKey == null || apiKey.isEmpty())
-                    ? "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w" : apiKey;
-                JSONObject client = new JSONObject()
-                    .put("clientName", "ANDROID").put("clientVersion", "20.10.38")
-                    .put("androidSdkVersion", 30).put("osName", "Android").put("osVersion", "11")
-                    .put("hl", "en").put("gl", "IN");
-                JSONObject body = new JSONObject()
-                    .put("context", new JSONObject().put("client", client))
-                    .put("videoId", videoId);
-                HttpURLConnection c = (HttpURLConnection) new URL(
-                    "https://www.youtube.com/youtubei/v1/player?key=" + key + "&prettyPrint=false").openConnection();
-                c.setRequestMethod("POST"); c.setConnectTimeout(12000); c.setReadTimeout(12000);
-                c.setRequestProperty("Content-Type", "application/json");
-                c.setRequestProperty("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
-                c.setDoOutput(true);
-                OutputStream os = c.getOutputStream(); os.write(body.toString().getBytes(StandardCharsets.UTF_8)); os.close();
-                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
-                StringBuilder sb = new StringBuilder(); String line;
-                while ((line = r.readLine()) != null) sb.append(line);
-                JSONObject sd = new JSONObject(sb.toString()).optJSONObject("streamingData");
-                final List<DlFormat> out = new ArrayList<>();
-                if (sd != null) {
-                    Map<Integer, DlFormat> byHeight = new TreeMap<>(Collections.reverseOrder());
-                    JSONArray muxed = sd.optJSONArray("formats");
-                    if (muxed != null) for (int i = 0; i < muxed.length(); i++) {
-                        JSONObject f = muxed.getJSONObject(i);
-                        if (!f.has("url")) continue;
-                        DlFormat d = new DlFormat(); d.hasAudio = true; d.ext = "mp4";
-                        d.url = f.getString("url"); d.size = f.optLong("contentLength", 0);
-                        int h = f.optInt("height", 0);
-                        d.label = (h > 0 ? h + "p" : f.optString("qualityLabel", "Video")) + " · MP4 · with audio";
-                        byHeight.put(h, d);
-                    }
-                    JSONArray ad = sd.optJSONArray("adaptiveFormats");
-                    DlFormat bestAudio = null; long bestAudioBr = 0;
-                    if (ad != null) for (int i = 0; i < ad.length(); i++) {
-                        JSONObject f = ad.getJSONObject(i);
-                        if (!f.has("url")) continue;
-                        String mime = f.optString("mimeType", "");
-                        if (mime.startsWith("audio/mp4")) {
-                            long br = f.optLong("bitrate", 0);
-                            if (br > bestAudioBr) { bestAudioBr = br; bestAudio = new DlFormat();
-                                bestAudio.hasAudio = true; bestAudio.ext = "m4a"; bestAudio.url = f.getString("url");
-                                bestAudio.size = f.optLong("contentLength", 0);
-                                bestAudio.label = "Audio only · M4A · " + Math.round(br / 1000.0) + " kbps"; }
-                            continue;
-                        }
-                        if (!mime.startsWith("video/mp4") || !mime.contains("avc1")) continue;
-                        int h = f.optInt("height", 0);
-                        if (h <= 0 || byHeight.containsKey(h)) continue;
-                        DlFormat d = new DlFormat(); d.hasAudio = false; d.ext = "mp4";
-                        d.url = f.getString("url"); d.size = f.optLong("contentLength", 0);
-                        d.label = h + "p · MP4 · video only (no audio)";
-                        byHeight.put(h, d);
-                    }
-                    out.addAll(byHeight.values());
-                    if (bestAudio != null) out.add(bestAudio);
-                }
-                runOnUiThread(() -> showDownloadSheet(title, out));
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this,
-                    "Could not fetch resolutions. Try again on the video page.", Toast.LENGTH_LONG).show());
+            String key = (apiKey == null || apiKey.isEmpty())
+                ? "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w" : apiKey;
+            String[][] clients = {
+                {"ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip", "3"},
+                {"IOS", "20.10.4", "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)", "5"},
+                {"ANDROID_VR", "1.65.10", "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; Quest 3) gzip", "28"},
+                {"TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/6.0 TV Safari/538.1", "85"},
+                {"WEB", "2.20251210.01.00", "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36", "1"},
+            };
+            Map<String, DlFormat> byKey = new LinkedHashMap<>();
+            int sources = 0;
+            if (streamingJson != null && !streamingJson.isEmpty()) {
+                try { collectFormats(new JSONObject(streamingJson), byKey); sources++; }
+                catch (Exception ignored) {}
             }
+            for (String[] client : clients) {
+                JSONObject sd = fetchPlayer(videoId, key, client, visitorData, sts);
+                if (sd != null) { collectFormats(sd, byKey); sources++; }
+                // Enough jugar: 2+ clients answered with a full ladder.
+                long heights = 0, audios = 0;
+                for (DlFormat d : byKey.values()) {
+                    if (!d.kind.equals("audio")) heights++;
+                    else audios++;
+                }
+                if (sources >= 2 && heights >= 5 && audios >= 2) break;
+            }
+            List<DlFormat> videos = new ArrayList<>(), audios = new ArrayList<>();
+            DlFormat bestM4a = null;
+            for (DlFormat d : byKey.values()) {
+                if (d.kind.equals("audio")) {
+                    audios.add(d);
+                    if (d.ext.equals("m4a") && (bestM4a == null || d.bitrate > bestM4a.bitrate)) bestM4a = d;
+                } else videos.add(d);
+            }
+            Collections.sort(videos, (a, b) -> a.height != b.height
+                ? b.height - a.height
+                : (a.kind.equals("muxed") ? -1 : 1) - (b.kind.equals("muxed") ? -1 : 1));
+            Collections.sort(audios, (a, b) -> Long.compare(b.bitrate, a.bitrate));
+            if (audios.size() > 6) audios = new ArrayList<>(audios.subList(0, 6));
+            for (DlFormat d : videos) {
+                if (d.kind.equals("muxed")) {
+                    d.label = d.height + "p · " + d.ext.toUpperCase(Locale.ENGLISH) + " · with audio";
+                } else if (d.ext.equals("mp4") && bestM4a != null) {
+                    // High resolutions come video-only; merge best audio in-app.
+                    d.mergeAudio = true; d.audioUrls.addAll(bestM4a.urls);
+                    if (bestM4a.size > 0 && d.size > 0) d.size += bestM4a.size;
+                    d.label = d.height + "p · MP4 · with audio (merged)";
+                } else {
+                    d.label = d.height + "p · " + d.ext.toUpperCase(Locale.ENGLISH) + " · video only";
+                }
+            }
+            for (DlFormat d : audios)
+                d.label = "Audio · " + d.ext.toUpperCase(Locale.ENGLISH) + " · "
+                    + Math.round(d.bitrate / 1000.0) + " kbps";
+            final List<DlFormat> out = new ArrayList<>(videos);
+            out.addAll(audios);
+            runOnUiThread(() -> showDownloadSheet(title, out));
         }).start();
     }
+
     private void showDownloadSheet(String title, List<DlFormat> formats) {
         if (root == null) return;
         if (formats.isEmpty()) {
             Toast.makeText(this, "No downloadable formats for this video", Toast.LENGTH_LONG).show(); return;
         }
+        // Bottom-up menu (sheetShell slides up from the bottom, full width,
+        // zero side/bottom gap): every resolution row carries a download icon.
         LinearLayout sheet = sheetShell("Download video",
             (title == null || title.isEmpty() ? "Choose resolution" : title));
         for (final DlFormat d : formats) {
             String size = d.size > 0 ? String.format(Locale.ENGLISH, "%.1f MB", d.size / 1048576.0) : "size unknown";
-            sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80, d.label, size + " · saves to Downloads/TubeMitra",
-                chevron(), v -> { closeSettings(); enqueueDownload(title, d); }));
+            String sub = size + " · Downloads/TubeMitra"
+                + (d.urls.size() > 1 ? " · " + d.urls.size() + " sources" : "");
+            FrameLayout dlBtn = new FrameLayout(this);
+            dlBtn.setBackground(roundedStroke(0xFF14231A, 0xFF24543A, 999));
+            dlBtn.setContentDescription("Download " + d.label);
+            IconView dlIcon = new IconView(9, 0xFF4ADE80);
+            FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+            iLp.gravity = Gravity.CENTER;
+            dlBtn.addView(dlIcon, iLp);
+            sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80, d.label, sub,
+                dlBtn, v -> { closeSettings(); enqueueDownload(title, d); }));
+            dlBtn.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
         }
     }
-    private void enqueueDownload(String title, DlFormat d) {
+
+    private void enqueueDownload(final String title, final DlFormat d) {
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
+        String base = (title == null || title.isEmpty() ? "TubeMitra-video" : title)
+            .replaceAll("[\\\\/:*?\"<>|]", "_");
+        if (base.length() > 80) base = base.substring(0, 80);
+        final String name = base + " [" + d.label.split(" ")[0] + "]."
+            + (d.mergeAudio ? "mp4" : d.ext);
+        Toast.makeText(this, "Download started: " + name, Toast.LENGTH_LONG).show();
+        new Thread(() -> runDownload(name, d)).start();
+    }
+
+    private void downloadNotify(int id, String title, int pct, boolean done) {
         try {
-            if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED)
-                requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 2);
-            String name = (title == null || title.isEmpty() ? "TubeMitra-video" : title)
-                .replaceAll("[\\\\/:*?\"<>|]", "_");
-            if (name.length() > 80) name = name.substring(0, 80);
-            name = name + " [" + d.label.split(" ")[0] + "]." + d.ext;
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(d.url));
-            req.setTitle(name); req.setDescription("TubeMitra download");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "TubeMitra/" + name);
-            req.addRequestHeader("User-Agent", "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
-            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            dm.enqueue(req);
-            Toast.makeText(this, "Download started: " + name, Toast.LENGTH_LONG).show();
+            String ch = "downloads";
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= 26)
+                nm.createNotificationChannel(new NotificationChannel(ch, "Downloads", NotificationManager.IMPORTANCE_LOW));
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, ch) : new Notification.Builder(this);
+            b.setSmallIcon(R.drawable.ic_notification).setContentTitle(title)
+             .setContentText(done ? "Saved to Downloads/TubeMitra" : "Downloading " + pct + "%")
+             .setOngoing(!done).setOnlyAlertOnce(true);
+            if (!done) b.setProgress(100, pct, pct < 0);
+            nm.notify(id, b.build());
+        } catch (Exception ignored) {}
+    }
+
+    // Try every fallback source for this format until one delivers bytes.
+    private boolean downloadToFile(List<String> urls, File dest, long expected,
+                                   int notifyId, String name) {
+        for (String u : urls) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
+                c.setConnectTimeout(15000); c.setReadTimeout(30000);
+                c.setInstanceFollowRedirects(true);
+                c.setRequestProperty("User-Agent",
+                    "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip");
+                c.setRequestProperty("Referer", "https://www.youtube.com/");
+                int code = c.getResponseCode();
+                if (code != 200 && code != 206) continue;
+                long total = c.getContentLengthLong();
+                if (total <= 0) total = expected;
+                InputStream in = new BufferedInputStream(c.getInputStream());
+                OutputStream out = new BufferedOutputStream(new FileOutputStream(dest));
+                byte[] buf = new byte[65536]; long got = 0; int n, lastPct = -1;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n); got += n;
+                    if (total > 0) {
+                        int pct = (int) (got * 100 / total);
+                        if (pct != lastPct && pct % 5 == 0) {
+                            lastPct = pct; downloadNotify(notifyId, name, pct, false);
+                        }
+                    }
+                }
+                out.close(); in.close();
+                if (got > 1024 && (expected <= 0 || got > expected / 2)) return true;
+            } catch (Exception ignored) { /* next fallback source */ }
+        }
+        return false;
+    }
+
+    private boolean muxMp4(File video, File audio, File outFile) {
+        MediaExtractor vEx = new MediaExtractor(), aEx = new MediaExtractor();
+        MediaMuxer muxer = null;
+        try {
+            vEx.setDataSource(video.getAbsolutePath());
+            aEx.setDataSource(audio.getAbsolutePath());
+            int vTrack = -1, aTrack = -1;
+            for (int i = 0; i < vEx.getTrackCount(); i++)
+                if (vEx.getTrackFormat(i).getString(MediaFormat.KEY_MIME).startsWith("video/")) vTrack = i;
+            for (int i = 0; i < aEx.getTrackCount(); i++)
+                if (aEx.getTrackFormat(i).getString(MediaFormat.KEY_MIME).startsWith("audio/")) aTrack = i;
+            if (vTrack < 0 || aTrack < 0) return false;
+            vEx.selectTrack(vTrack); aEx.selectTrack(aTrack);
+            muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int vOut = muxer.addTrack(vEx.getTrackFormat(vTrack));
+            int aOut = muxer.addTrack(aEx.getTrackFormat(aTrack));
+            muxer.start();
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(1024 * 1024);
+            android.media.MediaCodec.BufferInfo info = new android.media.MediaCodec.BufferInfo();
+            MediaExtractor[] exs = {vEx, aEx}; int[] outs = {vOut, aOut};
+            for (int t = 0; t < 2; t++) {
+                while (true) {
+                    int size = exs[t].readSampleData(buf, 0);
+                    if (size < 0) break;
+                    info.offset = 0; info.size = size;
+                    info.presentationTimeUs = exs[t].getSampleTime();
+                    info.flags = (exs[t].getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                        ? android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                    muxer.writeSampleData(outs[t], buf, info);
+                    exs[t].advance();
+                }
+            }
+            muxer.stop();
+            return outFile.length() > 1024;
+        } catch (Exception e) { return false; }
+        finally {
+            try { vEx.release(); } catch (Exception ignored) {}
+            try { aEx.release(); } catch (Exception ignored) {}
+            if (muxer != null) try { muxer.release(); } catch (Exception ignored) {}
+        }
+    }
+
+    private boolean publishDownload(File src, String name, String mime) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TubeMitra");
+                cv.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) return false;
+                OutputStream out = getContentResolver().openOutputStream(uri);
+                InputStream in = new BufferedInputStream(new FileInputStream(src));
+                byte[] buf = new byte[65536]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close(); out.close();
+                cv.clear(); cv.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(uri, cv, null, null);
+                return true;
+            }
+            File dir = new File(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS), "TubeMitra");
+            if (!dir.exists()) dir.mkdirs();
+            File dest = new File(dir, name);
+            InputStream in = new BufferedInputStream(new FileInputStream(src));
+            OutputStream out = new BufferedOutputStream(new FileOutputStream(dest));
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close(); out.close();
+            return dest.length() > 1024;
+        } catch (Exception e) { return false; }
+    }
+
+    private void runDownload(String name, DlFormat d) {
+        int notifyId = 1000 + Math.abs(name.hashCode() % 10000);
+        File cache = getCacheDir();
+        File vTmp = new File(cache, "dl_v_" + notifyId + ".tmp");
+        File aTmp = new File(cache, "dl_a_" + notifyId + ".tmp");
+        File mTmp = new File(cache, "dl_m_" + notifyId + ".mp4");
+        try {
+            downloadNotify(notifyId, name, 0, false);
+            if (!downloadToFile(d.urls, vTmp, d.mergeAudio ? 0 : d.size, notifyId, name))
+                throw new IOException("all sources failed");
+            String mime = d.ext.equals("m4a") ? "audio/mp4"
+                : d.ext.equals("webm") ? (d.kind.equals("audio") ? "audio/webm" : "video/webm")
+                : "video/mp4";
+            boolean ok;
+            if (d.mergeAudio && downloadToFile(d.audioUrls, aTmp, 0, notifyId, name)
+                    && muxMp4(vTmp, aTmp, mTmp)) {
+                ok = publishDownload(mTmp, name, "video/mp4");
+            } else {
+                if (d.mergeAudio) runOnUiThread(() -> Toast.makeText(this,
+                    "Audio merge failed, saved video only", Toast.LENGTH_LONG).show());
+                ok = publishDownload(vTmp, name, mime);
+            }
+            if (!ok) throw new IOException("publish failed");
+            downloadNotify(notifyId, name, 100, true);
+            runOnUiThread(() -> Toast.makeText(this,
+                "Download complete: Downloads/TubeMitra/" + name, Toast.LENGTH_LONG).show());
         } catch (Exception e) {
-            Toast.makeText(this, "Download failed to start", Toast.LENGTH_LONG).show();
+            try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(notifyId); }
+            catch (Exception ignored) {}
+            runOnUiThread(() -> Toast.makeText(this,
+                "Download failed. Try another resolution.", Toast.LENGTH_LONG).show());
+        } finally {
+            vTmp.delete(); aTmp.delete(); mTmp.delete();
         }
     }
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.8");
+        LinearLayout sheet = sheetShell("Settings", "Ad-block ON  ·  v3.9");
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { closeSettings(); showStats(); }));
         sheet.addView(settingsRow(9, 0xFF14231A, 0xFF4ADE80,
-            "Download video", "Choose resolution for current video", chevron(),
+            "Download video", "All resolutions, audio, multiple sources", chevron(),
             v -> { closeSettings(); startDownloadPicker(); }));
         sheet.addView(settingsRow(4, 0xFF262626, 0xFFF2F2F2,
             "Reload page", "Refresh YouTube", chevron(),
@@ -952,9 +1229,9 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "Cookies and cache cleared", Toast.LENGTH_SHORT).show();
             }));
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
-            "About TubeMitra", "Version 3.8 · open source", chevron(),
+            "About TubeMitra", "Version 3.9 · open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v3.8\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v3.9\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 
@@ -1163,6 +1440,7 @@ public class MainActivity extends Activity {
         super.onResume();
         backgrounded = false;
         if (web != null) { web.onResume(); web.resumeTimers();
+            web.evaluateJavascript("window.__ytbBackground=false;", null);
             if (filters != null) web.evaluateJavascript(filters.injectJs(), null); }
     }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); if (web != null) try { web.saveState(out); } catch (Exception ignored) {} }
