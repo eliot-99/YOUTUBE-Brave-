@@ -540,12 +540,15 @@ public class MainActivity extends Activity {
         // No rounded clip: melting drips must stay fully visible.
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("v5.2");
+        ver.setText("V-5.2");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
         ver.setLetterSpacing(0.03f);
-        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(-2, -2);
+        ver.setGravity(Gravity.CENTER_VERTICAL);
+        ver.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(-2, dp(34));
+        verLp.gravity = Gravity.CENTER_VERTICAL;
         verLp.setMargins(dp(9), 0, 0, 0);
         bar.addView(ver, verLp);
 
