@@ -75,7 +75,7 @@ public class LaunchTest {
     // Second child: plain version text with no background badge
     assertTrue(bar.getChildAt(1) instanceof android.widget.TextView);
     android.widget.TextView ver = (android.widget.TextView) bar.getChildAt(1);
-    assertEquals("v2.7", ver.getText().toString());
+    assertEquals("V-5.3", ver.getText().toString());
     assertNull(ver.getBackground());
     System.out.println("TOPBAR_LOGO_VERSION_OK");
   }
@@ -114,11 +114,28 @@ public class LaunchTest {
     System.out.println("STATS_SHEET_OK");
   }
 
+  @Test public void sleepTimerSheetAndAutoContinue() throws Exception {
+    MainActivity a = Robolectric.buildActivity(MainActivity.class).create().start().resume().get();
+    java.lang.reflect.Method show = MainActivity.class.getDeclaredMethod("showSleepTimer");
+    show.setAccessible(true); show.invoke(a);
+    java.lang.reflect.Field sf = MainActivity.class.getDeclaredField("settingsOverlay");
+    sf.setAccessible(true); assertNotNull(sf.get(a));
+    java.lang.reflect.Method set = MainActivity.class.getDeclaredMethod("setSleepTimer", long.class, String.class);
+    set.setAccessible(true);
+    set.invoke(a, System.currentTimeMillis() + 30*60000L, "in 30 minutes");
+    java.lang.reflect.Field se = MainActivity.class.getDeclaredField("sleepEndMs");
+    se.setAccessible(true); assertTrue(se.getLong(a) > System.currentTimeMillis());
+    String js = new FilterEngine(a).injectJs();
+    assertTrue(js.contains("continue watching"));
+    assertTrue(js.contains("yt-confirm-dialog-renderer"));
+    System.out.println("SLEEP_AUTO_CONTINUE_OK");
+  }
+
   @Test public void settingsSheetOpensWithoutPopupRows() throws Exception {
     MainActivity a = Robolectric.buildActivity(MainActivity.class).create().start().resume().get();
     java.lang.reflect.Method show = MainActivity.class.getDeclaredMethod("showSettings");
     show.setAccessible(true); show.invoke(a);
-    java.lang.reflect.Field sf = MainActivity.class.getDeclaredField("settingsOverlay");
+    java.lang.reflect.Field sf = MainActivity.class.getDeclaredField("screenOverlay");
     sf.setAccessible(true);
     assertNotNull(sf.get(a));
     a.onBackPressed();

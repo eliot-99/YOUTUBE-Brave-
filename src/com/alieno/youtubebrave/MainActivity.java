@@ -54,6 +54,16 @@ public class MainActivity extends Activity {
     private LinearLayout downloadPopupStack;
     private TextView pullIndicator;
     private boolean loopEnabled = false;
+    // Sleep timer: pause playback at the chosen time (duration or clock).
+    private long sleepEndMs = 0;
+    private IconView sleepIcon;
+    private final Runnable sleepFire = () -> {
+        sleepEndMs = 0;
+        getSharedPreferences("settings", MODE_PRIVATE).edit().remove("sleep_end").apply();
+        updateSleepIcon();
+        mediaCommand("PAUSE", -1);
+        Toast.makeText(this, "Sleep timer: playback paused", Toast.LENGTH_LONG).show();
+    };
     private LinearLayout column;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
@@ -225,6 +235,11 @@ public class MainActivity extends Activity {
         try { ws0(web); } catch (Exception ignored) {}
         column.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
         loopEnabled = getSharedPreferences("settings", MODE_PRIVATE).getBoolean("loop", false);
+        long savedSleep = getSharedPreferences("settings", MODE_PRIVATE).getLong("sleep_end", 0);
+        if (savedSleep > System.currentTimeMillis()) {
+            sleepEndMs = savedSleep;
+            watchdog.postDelayed(sleepFire, sleepEndMs - System.currentTimeMillis());
+        }
         pullIndicator = tv("\u21bb  Release to refresh", 0xFFFFFFFF, 13, true);
         pullIndicator.setGravity(Gravity.CENTER);
         pullIndicator.setPadding(dp(16), dp(9), dp(16), dp(9));
@@ -509,6 +524,16 @@ public class MainActivity extends Activity {
                 c.drawCircle(17.5f*u, 18.5f*u, 2.6f*u, paint);
                 c.drawLine(8.3f*u, 10.8f*u, 15.2f*u, 6.7f*u, paint);
                 c.drawLine(8.3f*u, 13.2f*u, 15.2f*u, 17.3f*u, paint);
+            } else if (kind == 13) { // moon (sleep timer)
+                Path moon = new Path();
+                moon.moveTo(20*u, 14.5f*u);
+                moon.cubicTo(17.5f*u, 16.5f*u, 14*u, 17*u, 11*u, 15.5f*u);
+                moon.cubicTo(7.5f*u, 13.8f*u, 5.5f*u, 10*u, 6.5f*u, 6.5f*u);
+                moon.cubicTo(7*u, 4.8f*u, 8*u, 3.8f*u, 9.5f*u, 3.2f*u);
+                moon.cubicTo(6*u, 4.5f*u, 3.8f*u, 7.5f*u, 3.8f*u, 11.5f*u);
+                moon.cubicTo(3.8f*u, 16.5f*u, 7.8f*u, 20.2f*u, 12.8f*u, 20.2f*u);
+                moon.cubicTo(16.2f*u, 20.2f*u, 19.2f*u, 18*u, 20*u, 14.5f*u);
+                moon.close(); c.drawPath(moon, paint);
             } else { // sliders (menu)
                 c.drawLine(4*u, 8*u, 20*u, 8*u, paint);
                 c.drawLine(4*u, 16*u, 20*u, 16*u, paint);
@@ -540,7 +565,7 @@ public class MainActivity extends Activity {
         // No rounded clip: melting drips must stay fully visible.
         bar.addView(logo, new LinearLayout.LayoutParams(dp(34), dp(34)));
         TextView ver = new TextView(this);
-        ver.setText("V-5.2");
+        ver.setText("V-5.3");
         ver.setTextColor(0xFFF2F2F2);
         ver.setTextSize(14);
         ver.setTypeface(Typeface.DEFAULT_BOLD);
@@ -576,6 +601,14 @@ public class MainActivity extends Activity {
         chipLp.setMargins(0, 0, dp(8), 0);
         bar.addView(chip, chipLp);
 
+        FrameLayout sleepBtn = (FrameLayout) iconButton(13, "Sleep timer");
+        sleepIcon = (IconView) sleepBtn.getChildAt(0);
+        sleepBtn.setOnClickListener(v -> showSleepTimer());
+        LinearLayout.LayoutParams sleepLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        sleepLp.setMargins(0, 0, dp(8), 0);
+        bar.addView(sleepBtn, sleepLp);
+        updateSleepIcon();
+
         View dlTop = iconButton(9, "Download video");
         dlTop.setOnClickListener(v -> startDownloadPicker());
         LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(dp(40), dp(40));
@@ -586,6 +619,94 @@ public class MainActivity extends Activity {
         menu.setOnClickListener(v -> showSettings());
         bar.addView(menu, new LinearLayout.LayoutParams(dp(40), dp(40)));
         return bar;
+    }
+
+    private void updateSleepIcon() {
+        if (sleepIcon != null)
+            sleepIcon.setColor(sleepEndMs > System.currentTimeMillis() ? 0xFF8AB4F8 : 0xFFF2F2F2);
+    }
+
+    private void setSleepTimer(long endMs, String label) {
+        watchdog.removeCallbacks(sleepFire);
+        sleepEndMs = endMs;
+        getSharedPreferences("settings", MODE_PRIVATE).edit().putLong("sleep_end", endMs).apply();
+        watchdog.postDelayed(sleepFire, Math.max(1000, endMs - System.currentTimeMillis()));
+        updateSleepIcon();
+        closeSettings();
+        Toast.makeText(this, "Sleep timer set: pause " + label, Toast.LENGTH_LONG).show();
+    }
+
+    private void showSleepTimer() {
+        LinearLayout sheet = sheetShell("Sleep timer", "Playback pauses automatically at the time you choose");
+        long now = System.currentTimeMillis();
+        if (sleepEndMs > now) {
+            long mins = Math.max(1, (sleepEndMs - now + 59999) / 60000);
+            java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US);
+            TextView active = tv("Active: pauses at " + fmt.format(new java.util.Date(sleepEndMs))
+                + "  (" + mins + " min left)", 0xFF8AB4F8, 14, true);
+            active.setPadding(dp(4), 0, 0, dp(14));
+            sheet.addView(active);
+        }
+        int[] options = {5, 10, 15, 30, 45, 60, 90, 120};
+        for (int r = 0; r < options.length; r += 4) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = r; c < Math.min(r + 4, options.length); c++) {
+                final int m = options[c];
+                TextView chip = tv(m < 60 ? m + " min" : (m / 60) + (m % 60 == 0 ? " hr" : ".5 hr"),
+                    0xFFF2F2F2, 14, true);
+                chip.setGravity(Gravity.CENTER);
+                chip.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                    roundedStroke(0xFF242424, 0xFF383838, 14), rounded(0xFFFFFFFF, 14)));
+                chip.setClickable(true);
+                chip.setContentDescription("Sleep in " + m + " minutes");
+                chip.setOnClickListener(v -> setSleepTimer(
+                    System.currentTimeMillis() + m * 60000L, "in " + m + " minutes"));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+                lp.setMargins(c == r ? 0 : dp(8), 0, 0, dp(8));
+                row.addView(chip, lp);
+            }
+            sheet.addView(row);
+        }
+        TextView clock = tv("Pause at a clock time...", 0xFFF2F2F2, 15, true);
+        clock.setGravity(Gravity.CENTER);
+        clock.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+            roundedStroke(0xFF1A2A44, 0xFF2E4A73, 14), rounded(0xFFFFFFFF, 14)));
+        clock.setClickable(true);
+        clock.setOnClickListener(v -> {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            new TimePickerDialog(this, (view, hour, minute) -> {
+                java.util.Calendar target = java.util.Calendar.getInstance();
+                target.set(java.util.Calendar.HOUR_OF_DAY, hour);
+                target.set(java.util.Calendar.MINUTE, minute);
+                target.set(java.util.Calendar.SECOND, 0);
+                if (target.getTimeInMillis() <= System.currentTimeMillis())
+                    target.add(java.util.Calendar.DAY_OF_YEAR, 1);
+                java.text.SimpleDateFormat fmt = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US);
+                setSleepTimer(target.getTimeInMillis(), "at " + fmt.format(target.getTime()));
+            }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), false).show();
+        });
+        LinearLayout.LayoutParams clockLp = new LinearLayout.LayoutParams(-1, dp(52));
+        clockLp.setMargins(0, dp(4), 0, 0);
+        sheet.addView(clock, clockLp);
+        if (sleepEndMs > now) {
+            TextView off = tv("Turn off sleep timer", 0xFFFF8A7A, 15, true);
+            off.setGravity(Gravity.CENTER);
+            off.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),
+                roundedStroke(0xFF2A1A1A, 0xFF4A2E2E, 14), rounded(0xFFFFFFFF, 14)));
+            off.setClickable(true);
+            off.setOnClickListener(v -> {
+                watchdog.removeCallbacks(sleepFire);
+                sleepEndMs = 0;
+                getSharedPreferences("settings", MODE_PRIVATE).edit().remove("sleep_end").apply();
+                updateSleepIcon();
+                closeSettings();
+                Toast.makeText(this, "Sleep timer off", Toast.LENGTH_SHORT).show();
+            });
+            LinearLayout.LayoutParams offLp = new LinearLayout.LayoutParams(-1, dp(52));
+            offLp.setMargins(0, dp(8), 0, 0);
+            sheet.addView(off, offLp);
+        }
     }
 
     private View iconButton(int kind, String desc) {
@@ -805,7 +926,7 @@ public class MainActivity extends Activity {
 
 
     // ---- Full screens: Menu and Downloads are separate screens with proper
-    // back navigation, not bottom drawers (per Gurudev, v5.2). ----
+    // back navigation, not bottom drawers (per Gurudev, v5.3). ----
     private void closeScreen() {
         if (screenOverlay != null && root != null) root.removeView(screenOverlay);
         screenOverlay = null;
@@ -917,7 +1038,7 @@ public class MainActivity extends Activity {
     }
 
     private void showInfo(String title, String message) {
-        LinearLayout sheet = screenShell(title, "TubeMitra v5.2", "info", () -> showSettings());
+        LinearLayout sheet = screenShell(title, "TubeMitra v5.3", "info", () -> showSettings());
         TextView body = tv(message, 0xFFD8D8D8, 14.5f, false);
         body.setLineSpacing(dp(3), 1.15f);
         body.setPadding(dp(4), dp(2), dp(4), dp(6));
@@ -1979,7 +2100,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (root == null) return;
-        LinearLayout sheet = screenShell("Menu", "Ad-block ON  \u00b7  v5.2", "settings", () -> closeScreen());
+        LinearLayout sheet = screenShell("Menu", "Ad-block ON  \u00b7  v5.3", "settings", () -> closeScreen());
         sheet.addView(settingsRow(3, 0xFF2A2410, 0xFFFFD02E,
             "Today's summary", "Ads blocked, watch time, last 7 days", chevron(),
             v -> { showStats(); }));
@@ -2021,7 +2142,7 @@ public class MainActivity extends Activity {
         sheet.addView(settingsRow(7, 0xFF262626, 0xFFF2F2F2,
             "About TubeMitra", "Version 5.2 \u00b7 open source", chevron(),
             v -> showInfo("About",
-                "TubeMitra v5.2\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
+                "TubeMitra v5.3\n\nAn unofficial, open-source Android app for YouTube only: ad blocking and background play.\n\nNot affiliated with YouTube, Google, or Brave Software.")));
     }
 
 

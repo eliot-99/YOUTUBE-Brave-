@@ -174,6 +174,17 @@ public class FilterEngine {
           "(document.head||document.documentElement).appendChild(s);" +
           "window.__ytbStartTick=function(){if(window.__ytbTick)return;window.__ytbTick=setInterval(function(){try{" +
           "if(window.__ytbHideOpenApp)window.__ytbHideOpenApp();var blocked=0;try{var __pr=window.ytInitialPlayerResponse;if(__pr){delete __pr.adPlacements;delete __pr.playerAds;delete __pr.adSlots;delete __pr.adBreaks;try{if(__pr.auxiliaryUi&&__pr.auxiliaryUi.messageRenderers)delete __pr.auxiliaryUi.messageRenderers.enforcementMessageViewModel;}catch(e){}}}catch(e){}" +
+          // Auto-continue: YouTube "Video paused. Continue watching?" popup
+          // (long playback) is confirmed automatically so playback resumes.
+          "try{var __cd=document.querySelectorAll('yt-confirm-dialog-renderer,ytm-confirm-dialog-renderer,tp-yt-paper-dialog,yt-dialog-renderer,[role=\"dialog\"]');" +
+          "for(var ci=0;ci<__cd.length;ci++){var __ct=(__cd[ci].textContent||'').toLowerCase();" +
+          "if(__ct.indexOf('continue watching')>-1||__ct.indexOf('still watching')>-1||__ct.indexOf('video paused')>-1){" +
+          "var __cb=__cd[ci].querySelector('#confirm-button button,#confirm-button,button[aria-label=\"Yes\"]');" +
+          "if(!__cb){var __bs=__cd[ci].querySelectorAll('button,yt-button-renderer,[role=\"button\"]');" +
+          "for(var cj=0;cj<__bs.length;cj++){var __bt=(__bs[cj].textContent||'').trim().toLowerCase();" +
+          "if(__bt==='yes'||__bt==='continue'||__bt==='resume'||__bt==='keep watching'){__cb=__bs[cj];break;}}}" +
+          "if(__cb){window.__ytbUserPause=false;window.__ytbKeep=true;__cb.click();" +
+          "var __v2=document.querySelector('video');if(__v2&&__v2.paused&&!__v2.ended){var __r2=__v2.play();if(__r2&&__r2.catch)__r2.catch(function(){});}break;}}}}catch(e){}" +
           "var skip=document.querySelector('" + join(skip) + "');if(skip){skip.click();blocked++;}" +
           "var player=document.querySelector('.html5-video-player');var v=document.querySelector('video');" +
           "if(player&&(player.classList.contains('ad-showing')||player.classList.contains('ad-interrupting'))&&v){v.muted=true;" +
