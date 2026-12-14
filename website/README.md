@@ -1,8 +1,16 @@
-# TubeMitra — publish website
-Static site deployed to Cloudflare Pages project `youtube-brave-app`
-(https://youtube-brave-app.pages.dev).
-- index.html / docs.html — pages (animated Iconify line-md icons inlined by ../build_site.py)
-- styles.css / script.js — dark premium theme, self-hosted Archivo+Inter
-- assets/screen-*.png — phone mockup screenshots rendered from ../mockups.html (headless Chromium, 2x, cropped)
-- download/YouTube-Brave.apk — current APK build; replace this file and redeploy to ship a new build
-Redeploy: wrangler pages deploy . --project-name youtube-brave-app --branch main
+# TubeMitra website
+
+Open index.html or docs.html directly, or serve this directory as a static site. No build step is required.
+
+- styles.css contains the layout, local fonts and responsive rules. Content is capped at 1200 CSS pixels.
+- script.js controls the mobile menu, screenshot carousel and image viewer.
+- assets contains the supplied app screenshots, transparent illustrations and font and icon licenses.
+- filters/filters.json and _headers retain the original filter endpoint and response configuration.
+
+## Android package
+
+The original checkout omitted the APK. The copy in download/TubeMitra-v5.2.apk was retrieved from https://youtube-brave-app.pages.dev/download/TubeMitra-v5.2.apk on 14 December 2026.
+
+SHA-256: 09299f4aa5a65fdcc7817d3a4915a2a334fbbda1bc2cc49a802756bb9228cb80
+
+This digest identifies the downloaded file. It does not verify the publisher. For a release, compare the signing certificate with a trusted build. When updating the package, change the file links, version and size on both pages.
